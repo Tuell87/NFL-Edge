@@ -48,7 +48,7 @@ class OddsCollectorTests(unittest.TestCase):
     def test_missing_key_publishes_not_configured_without_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(mod, "OUTPUT", Path(tmp) / "odds.json"):
-                with patch.dict(os.environ, {"ODDS_API_KEY": ""}):
+                with patch.dict(os.environ, {"ODDS_API_KEY": "", "PROPLINE_API_KEY": ""}):
                     with patch.object(mod, "request", side_effect=AssertionError("network should not be called")):
                         mod.main()
                 body = json.loads((Path(tmp) / "odds.json").read_text())
@@ -130,6 +130,44 @@ class OddsCollectorTests(unittest.TestCase):
         self.assertEqual(selected, [("3", mod.TD_MARKET), ("7", mod.TD_MARKET)])
         self.assertEqual(result["events_checked"], 2)
         self.assertEqual(result["coverage_note"], "credit_budget")
+
+
+    def test_backup_publishes_only_top_three_fresh_fanduel_touchdown_prices(self):
+        now = datetime(2026, 11, 29, 17, tzinfo=timezone.utc)
+        fresh = now.isoformat()
+        board = {
+            "id": "1", "away_team": "Away", "home_team": "Home",
+            "commence_time": "2026-11-29T18:00:00Z",
+            "bookmakers": [
+                {"key": "draftkings", "markets": [{"key": mod.TD_MARKET, "last_update": fresh,
+                   "outcomes": [{"name": "Other Book", "price": -500}]}]},
+                {"key": "fanduel", "markets": [
+                    {"key": mod.TD_MARKET, "suspended_at": fresh, "last_update": fresh,
+                     "outcomes": [{"name": "Suspended", "price": -500}]},
+                    {"key": mod.TD_MARKET, "last_update": fresh, "outcomes": [
+                        {"name": "Third", "price": 150}, {"name": "First", "price": -220},
+                        {"name": "Yes", "description": "Second", "price": 100},
+                        {"name": "No", "description": "Different Side", "price": -500},
+                        {"name": "Old", "price": -500, "last_seen_at": "2026-11-27T17:00:00Z"},
+                        {"name": "Fourth", "price": 300},
+                    ]},
+                ]},
+            ],
+        }
+        rows = mod.propline_td_rows([board], [], now)
+        self.assertEqual([row["player"] for row in rows], ["First", "Second", "Third"])
+        self.assertTrue(all(row["provider"] == "PropLine" and row["side"] == "Yes" for row in rows))
+        self.assertEqual(mod.propline_td_rows([board], [rows[0]], now), [])
+
+    def test_backup_works_after_primary_outage(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mod, "OUTPUT", Path(tmp) / "odds.json"):
+            with patch.dict(os.environ, {"ODDS_API_KEY": "primary-test", "PROPLINE_API_KEY": "backup-test"}):
+                with patch.object(mod, "collect", side_effect=OSError("private error")):
+                    with patch.object(mod, "collect_propline", return_value=[{"player": "Test Player"}]):
+                        mod.main()
+            body = json.loads((Path(tmp) / "odds.json").read_text())
+            self.assertEqual(body["status"], "ok")
+            self.assertEqual(body["markets"], [{"player": "Test Player"}])
 
 
 if __name__ == "__main__":

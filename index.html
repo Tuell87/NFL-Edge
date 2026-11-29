@@ -299,7 +299,7 @@ function anytimeTdGames(snapshot, now = Date.now()) {
   const prior = players.get(playerKey);
   if (!prior || updated > prior.updated) {
    const chance = row.odds > 0 ? 100 / (row.odds + 100) : -row.odds / (100 - row.odds);
-   players.set(playerKey, {player, odds: row.odds, chance, updated, conflicting: false});
+   players.set(playerKey, {player, odds: row.odds, chance, updated, provider: row.provider, conflicting: false});
   } else if (updated === prior.updated && row.odds !== prior.odds) {
    prior.conflicting = true;
   }
@@ -357,7 +357,7 @@ function renderAnytimeTd() {
   : tdSnapshot.status === 'fetch_failed' ? 'The FanDuel feed could not load prices. You can enter odds in the Parlay Builder.'
   : 'No fresh FanDuel anytime TD prices were published for this game.';
  $('td-status').textContent = game
-  ? game.leaders.length ? 'Showing ' + game.leaders.length + ' ranked ' + (game.leaders.length === 1 ? 'scorer.' : 'scorers.') : priceStatus
+  ? game.leaders.length ? 'Showing ' + game.leaders.length + ' ranked ' + (game.leaders.length === 1 ? 'scorer.' : 'scorers.') + (game.leaders.some(row => row.provider === 'PropLine') ? ' FanDuel prices via PropLine.' : '') : priceStatus
   : games.length ? 'Choose a game to check its Anytime TD prices.'
   : !tdScheduleReady || !tdSnapshot ? 'Loading the ESPN schedule and FanDuel prices…'
   : 'No upcoming games are available in the published feeds.';

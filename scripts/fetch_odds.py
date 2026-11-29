@@ -14,6 +14,7 @@ BASE = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
 OUTPUT = Path("data/odds.json")
 MARKETS = "player_anytime_td,player_reception_yds,player_rush_yds"
 TD_MARKET = 'player_anytime_td'
+PROPLINE_URL = "https://api.prop-line.com/v1/sports/football_nfl/odds"
 MAX_EVENTS = 8
 FULL_MARKET_EVENTS = 2
 MAX_LOOKAHEAD = timedelta(hours=12)
@@ -144,23 +145,120 @@ def collect(key, now):
     }
 
 
+def timestamp(value):
+    try:
+        time = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return time if time.tzinfo is not None else None
+
+
+def fresh_quote(value, now):
+    time = timestamp(value)
+    return time is not None and now - timedelta(hours=24) <= time <= now + timedelta(minutes=5)
+
+
+def propline_td_rows(boards, primary, now):
+    """Publish a small selection of FanDuel prices for games missing primary TD coverage."""
+    if not isinstance(boards, list):
+        raise ValueError("Invalid backup board")
+    primary_games = [
+        (row["event"].casefold(), timestamp(row["commence_time"])) for row in primary
+        if row["market"] == TD_MARKET and str(row["side"]).strip().lower() == "yes"
+        and row["player"] and fresh_quote(row["bookmaker_updated"], now)
+    ]
+    rows = []
+    seen_games = set()
+    for board in upcoming_events(boards, now):
+        home, away = board.get("home_team"), board.get("away_team")
+        if not all(isinstance(team, str) and team.strip() for team in (home, away)):
+            continue
+        event = f"{away.strip()} @ {home.strip()}"
+        start = timestamp(board["commence_time"])
+        matchup = (event.casefold(), start)
+        if matchup in seen_games or any(
+            name == matchup[0] and time is not None and abs(time - start) <= timedelta(minutes=30)
+            for name, time in primary_games
+        ):
+            continue
+        seen_games.add(matchup)
+        players = {}
+        for book in board.get("bookmakers") or []:
+            if not isinstance(book, dict) or book.get("key") != "fanduel":
+                continue
+            for market in book.get("markets") or []:
+                if (not isinstance(market, dict) or market.get("key") != TD_MARKET
+                        or market.get("suspended_at") or market.get("period") not in (None, "game")
+                        or market.get("line_type") not in (None, "main")):
+                    continue
+                for outcome in market.get("outcomes") or []:
+                    if not isinstance(outcome, dict) or outcome.get("point") is not None:
+                        continue
+                    name = outcome.get("name")
+                    player = outcome.get("description") or name
+                    price = outcome.get("price")
+                    updated = outcome.get("last_seen_at") or market.get("last_update")
+                    if (not isinstance(name, str) or not isinstance(player, str) or not player.strip()
+                            or (name.strip().casefold() != "yes" and name.strip().casefold() != player.strip().casefold())
+                            or player.strip().casefold() in ("yes", "no", "over", "under")
+                            or type(price) is not int or not 100 <= abs(price) <= 2**53 - 1
+                            or not fresh_quote(updated, now)):
+                        continue
+                    player = " ".join(player.split())
+                    row = {"event": event, "commence_time": start.isoformat(), "market": TD_MARKET,
+                           "player": player, "side": "Yes", "line": None, "odds": price,
+                           "bookmaker_updated": updated, "provider": "PropLine"}
+                    key = player.casefold()
+                    seen = timestamp(updated)
+                    previous = players.get(key)
+                    if previous is None or seen > previous[0]:
+                        players[key] = (seen, row, False)
+                    elif seen == previous[0] and price != previous[1]["odds"]:
+                        players[key] = (seen, previous[1], True)
+        candidates = [row for _, row, conflicting in players.values() if not conflicting]
+        # Among valid American prices, the smaller signed price implies a higher chance.
+        rows.extend(sorted(candidates, key=lambda row: (row["odds"], row["player"].casefold()))[:3])
+    return rows
+
+
+def collect_propline(key, primary, now):
+    query = urlencode({"markets": TD_MARKET, "bookmakers": "fanduel", "max_age": 900})
+    request = Request(f"{PROPLINE_URL}?{query}", headers={"Accept": "application/json", "X-API-Key": key})
+    with urlopen(request, timeout=20) as response:
+        return propline_td_rows(json.load(response), primary, now)
+
+
 def main():
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
     key = os.environ.get("ODDS_API_KEY", "").strip()
-    if not key:
-        OUTPUT.write_text(json.dumps({"status": "not_configured", "updated_at": now, "source": "The Odds API", "markets": []}, indent=2))
-        print("Odds feed not configured: publish clear status, not fake prices")
-        return
-    try:
-        result = collect(key, datetime.now(timezone.utc))
-        result.update(updated_at=now, source="The Odds API")
-        OUTPUT.write_text(json.dumps(result, indent=2, allow_nan=False))
-        print(f"Published {len(result['markets'])} FanDuel outcomes across "
-              f"{result['events_checked']} NFL events ({result['events_failed']} failed)")
-    except Exception as error:
-        report_odds_error('event list', error)
-        OUTPUT.write_text(json.dumps({"status": "fetch_failed", "updated_at": now, "source": "The Odds API", "markets": []}, indent=2))
+    backup_key = os.environ.get("PROPLINE_API_KEY", "").strip()
+    result = {"status": "not_configured", "markets": []}
+    if key:
+        try:
+            result = collect(key, now)
+        except Exception as error:
+            report_odds_error('event list', error)
+            result["status"] = "fetch_failed"
+    else:
+        print("Primary odds feed is not configured.")
+
+    if backup_key:
+        try:
+            additions = collect_propline(backup_key, result["markets"], now)
+            result["markets"].extend(additions)
+            if additions:
+                result["status"] = "ok"
+            print(f"PropLine provided {len(additions)} FanDuel Anytime TD prices for display.")
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            status = f" HTTP {error.code}" if isinstance(error, HTTPError) else ""
+            print(f"PropLine backup request failed.{status}")
+            if result["status"] == "not_configured":
+                result["status"] = "fetch_failed"
+
+    result.update(updated_at=now.isoformat(), source="The Odds API" if key else "PropLine" if backup_key else "The Odds API")
+    OUTPUT.write_text(json.dumps(result, indent=2, allow_nan=False))
+    print(f"Published {len(result['markets'])} FanDuel outcomes.")
 
 
 if __name__ == "__main__":

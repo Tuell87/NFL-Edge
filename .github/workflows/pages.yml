@@ -42,6 +42,7 @@ jobs:
       - name: Collect FanDuel odds using server-side secret
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
         run: python3 scripts/fetch_odds.py
       - name: Collect free NFL scoreboard
         run: python3 scripts/fetch_games.py
