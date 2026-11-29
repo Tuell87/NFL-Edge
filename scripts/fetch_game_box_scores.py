@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -9,6 +10,33 @@ from fetch_players import SUMMARY, extract, fetch
 
 SCHEDULE = Path("data/games.json")
 OUTPUT = Path("data/game_box_scores.json")
+
+
+def touchdown_scorers(summary):
+    plays = summary.get("scoringPlays")
+    if not isinstance(plays, list):
+        return None
+    totals = {}
+    seen = set()
+    for play in plays:
+        if (play.get("scoringType") or {}).get("name") != "touchdown":
+            continue
+        play_id = play.get("id")
+        if play_id and play_id in seen:
+            continue
+        if play_id:
+            seen.add(play_id)
+        team = (play.get("team") or {}).get("abbreviation", "")
+        description = (play.get("text") or "").split(" (", 1)[0].strip()
+        match = re.match(r"^(.+?)\s+(?:-?\d+\s+Y(?:d|ards?)\b|Fumble Recovery\b)", description, re.I)
+        player = match.group(1) if match else None
+        key = (team, player, "" if player else description)
+        if key not in totals:
+            totals[key] = {"player": player, "team": team, "touchdowns": 0}
+            if not player:
+                totals[key]["play"] = description
+        totals[key]["touchdowns"] += 1
+    return list(totals.values())
 
 
 def collect_game(game, fetch_summary):
@@ -34,7 +62,8 @@ def collect_game(game, fetch_summary):
                 "name": (team_row.get("team") or {}).get("displayName", ""),
                 "stats": stats,
             })
-    return {"players": extract(event, summary), "teams": teams}
+    return {"players": extract(event, summary), "teams": teams,
+            "touchdown_scorers": touchdown_scorers(summary)}
 
 
 def collect(schedule, fetch_summary=fetch):
@@ -52,7 +81,8 @@ def collect(schedule, fetch_summary=fetch):
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = dict(pool.map(read, completed))
-    games = {key: value for key, value in results.items() if value and (value["players"] or value["teams"])}
+    games = {key: value for key, value in results.items() if value and (value["players"] or value["teams"]
+             or value["touchdown_scorers"] is not None)}
     return {"games": games, "games_checked": len(completed)}
 
 

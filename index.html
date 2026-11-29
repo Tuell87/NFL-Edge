@@ -12,6 +12,8 @@
 .reward-row{border-top:1px solid #354b61;padding:8px 0}
 .reward-row summary{cursor:pointer;padding:6px 0}
 #reward-more{margin-top:8px}
+html:not(.weekly-td-page) #weekly-td-status, html:not(.weekly-td-page) #weekly-td-games{display:none}
+html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :not(#weekly-td){display:none}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body><main><header><h1>NFL <span>EDGE</span></h1><span class="pill">Game Day</span></header>
 <p class="muted">NFL game results and FanDuel odds snapshots. Prices are not guaranteed current. Independent player predictions are still in development.</p>
@@ -41,10 +43,13 @@
 <p><a id="td-workbench" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder" hidden>Open this game in the Parlay Builder</a></p>
 <ol id="td-rankings" hidden></ol>
 </section>
-<details class="panel" id="weekly-td"><summary><strong>This Week’s Anytime TD Scorers</strong></summary>
+<section class="panel" id="weekly-td">
+<p id="weekly-td-back" hidden><a href="./#odds">← Odds &amp; Tools</a></p>
+<h2>This Week’s Anytime TD Scorers</h2>
+<p id="weekly-td-open"><a href="./?view=weekly-td">Open full weekly board</a></p>
 <p class="compact-note" id="weekly-td-status" role="status">Loading the NFL schedule…</p>
 <div id="weekly-td-games"></div>
-</details>
+</section>
 <div class="quick-links"><a class="quick-link" href="./odds.html"><strong>FanDuel Player Odds</strong><span><span id="odds-summary">Checking published odds…</span></span></a><a class="quick-link" href="./workbench.html#advanced-calculator"><strong>Single-Bet Calculator</strong><span>Break-even price and manual EV</span></a><a class="quick-link" href="./market.html"><strong>Two-Way Market Comparison</strong><span>Over/under prices and estimated vig</span></a><a class="quick-link" href="./market-audit.html"><strong>FanDuel Line Research</strong><span>Why market comparisons qualify or fail</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-research" aria-labelledby="tab-research" hidden>
 <section class="panel"><h2>Model Research Readiness</h2><p id="research-status" class="muted" role="status">Checking research coverage…</p><p id="research-detail" class="small muted"></p><p class="small notice">Research only. Injuries and game-day active status are not verified.</p></section>
@@ -94,12 +99,19 @@
 const $=id=>document.getElementById(id);
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;}
 function fmtDate(value){if(!value)return 'Time unavailable';const d=new Date(value);return Number.isNaN(d.getTime())?'Time unavailable':d.toLocaleString();}
+const weeklyTdPage = new URLSearchParams(location.search).get('view') === 'weekly-td';
+if (weeklyTdPage) {
+ document.documentElement.classList.add('weekly-td-page');
+ document.title = 'NFL Edge | Weekly Anytime TD Scorers';
+ $('weekly-td-back').hidden = false;
+ $('weekly-td-open').hidden = true;
+}
 const TAB_IDS=['games','players','odds','research','project','rewards'];
 let currentGames=[],gameFilter='all';
 function selectTab(name,updateHash=true){if(!TAB_IDS.includes(name))name='games';for(const id of TAB_IDS){const active=id===name,tab=$('tab-'+id),panel=$('panel-'+id);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;panel.hidden=!active;}if(updateHash&&location.hash!=='#'+name)history.replaceState(null,'','#'+name);}
 for(const tab of document.querySelectorAll('[data-tab]')){tab.addEventListener('click',()=>selectTab(tab.dataset.tab));tab.addEventListener('keydown',e=>{if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;e.preventDefault();const i=TAB_IDS.indexOf(tab.dataset.tab);const next=e.key==='Home'?0:e.key==='End'?TAB_IDS.length-1:(i+(e.key==='ArrowRight'?1:-1)+TAB_IDS.length)%TAB_IDS.length;selectTab(TAB_IDS[next]);$('tab-'+TAB_IDS[next]).focus();});}
 window.addEventListener('hashchange',()=>selectTab(location.hash.slice(1),false));
-selectTab(location.hash.slice(1),false);
+selectTab(weeklyTdPage ? 'odds' : location.hash.slice(1),false);
 function gameGroup(game){const group={pre:'scheduled',in:'live',post:'final'}[game.state];if(group)return group;const s=String(game.status||'').toLowerCase();if(/final|completed|post/.test(s))return 'final';if(/live|in progress|halftime|quarter|q[1-4]/.test(s))return 'live';return 'scheduled';}
 function renderGames() {
  const list = $('games');
@@ -345,6 +357,7 @@ function tdRankingItem(row) {
  return node('li', '', row.player + ' · ' + rewardPrice(row.odds) + ' · ' + (row.chance * 100).toFixed(1) + '% implied');
 }
 
+let weeklyTdResults = null;
 function renderWeeklyTd(pricedGames) {
  const matchups = weeklyTdGames(currentGames, pricedGames);
  const root = $('weekly-td-games');
@@ -358,13 +371,32 @@ function renderWeeklyTd(pricedGames) {
   const item = node('article', 'game');
   item.append(node('h3', 'section-heading', game.away.name + ' @ ' + game.home.name),
    node('p', 'small muted', fmtDate(game.start)));
-  if (leaders.length) {
+  if (gameGroup(game) === 'final') {
+   const score = [game.away.score, game.home.score];
+   if (score.every(value => value !== null && value !== undefined)) {
+    item.append(node('p', 'small muted', 'Final · ' + score.join('–')));
+   }
+   const scorers = weeklyTdResults?.[game.id]?.touchdown_scorers;
+   if (Array.isArray(scorers) && scorers.length) {
+    item.append(node('h4', '', 'Touchdown scorers'));
+    const results = node('ul');
+    for (const result of scorers) {
+     const name = result.player || result.play || 'Scorer unavailable';
+     results.append(node('li', '', name + (result.team ? ' (' + result.team + ')' : '')
+      + ' · ' + result.touchdowns + (result.touchdowns === 1 ? ' TD' : ' TDs')));
+    }
+    item.append(results);
+   } else {
+    item.append(node('p', 'small muted', Array.isArray(scorers) ? 'No touchdowns scored.'
+     : weeklyTdResults ? 'Touchdown results unavailable.' : 'Loading touchdown results…'));
+   }
+  } else if (leaders.length) {
    const rankings = node('ol');
    rankings.append(...leaders.map(tdRankingItem));
    item.append(rankings);
   } else {
    const started = gameGroup(game) !== 'scheduled' || Date.parse(game.start) <= Date.now();
-   item.append(node('p', 'small muted', started ? 'Game started · pregame rankings unavailable.' : 'No published Anytime TD prices yet.'));
+   item.append(node('p', 'small muted', started ? 'In progress · results appear after the game is final.' : 'No published Anytime TD prices yet.'));
   }
   root.append(item);
  }
@@ -373,7 +405,7 @@ function renderWeeklyTd(pricedGames) {
 function renderAnytimeTd() {
  const picker = $('td-game');
  const games = anytimeTdMatchups(currentGames, anytimeTdGames(tdSnapshot || {}));
- renderWeeklyTd(games);
+ if (weeklyTdPage) renderWeeklyTd(games);
  picker.replaceChildren(new Option(games.length ? 'Select a game' : tdScheduleReady && tdSnapshot ? 'No upcoming games' : 'Loading games…', ''));
  for (const game of games) picker.add(new Option(game.event + ' · ' + fmtDate(game.start) + (game.leaders.length ? '' : ' · No TD prices'), game.key));
  picker.disabled = games.length === 0;
@@ -435,5 +467,10 @@ rewardsPanel.addEventListener('input', event => {
 reward('more').addEventListener('click', () => {rewardShown += 8; renderRewards();});
 renderRewards();
 
-$('refresh').addEventListener('click',loadGames);loadGames();loadOdds();loadResearch();
+$('refresh').addEventListener('click',loadGames);loadGames();loadOdds();if (!weeklyTdPage) loadResearch();
+if (weeklyTdPage) fetch('./data/game_box_scores.json', {cache:'no-store'})
+ .then(response => response.ok ? response.json() : {})
+ .then(data => { weeklyTdResults = data.games || {}; })
+ .catch(() => { weeklyTdResults = {}; })
+ .finally(renderAnytimeTd);
 </script></body></html>
