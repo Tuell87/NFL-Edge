@@ -41,6 +41,14 @@ test('player and historical pages return to main navigation tabs',()=>{
  assert.match(players,/href="\.\/#players"/);
  assert.match(history,/href="\.\/#players"/);
 });
+test('recent player statistics provides all six section links in order',()=>{
+ const nav=players.match(/<nav class="section-nav"[^>]*>([\s\S]*?)<\/nav>/);
+ assert.ok(nav);
+ const links=[...nav[1].matchAll(/href="\.\/#([^"]+)"/g)].map(match=>match[1]);
+ const tabs=[...home.matchAll(/data-tab="([^"]+)"/g)].map(match=>match[1]);
+ assert.deepEqual(links,tabs);
+ assert.match(nav[1],/href="\.\/#players" aria-current="true"/);
+});
 test('no browser-side API key or external scripts added',()=>{
  const html = (home+matchups).replace('<script src="./search-choices.js"></script>', '');
  assert.doesNotMatch(html,/api\.the-odds-api\.com|localStorage|<script[^>]+src=/);
