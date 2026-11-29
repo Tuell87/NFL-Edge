@@ -598,7 +598,7 @@ $('slip-add').addEventListener('click', () => {
  const label = slipLabel(row);
  const game = row.event + '|' + new Date(row.commence_time).toISOString();
  addSlipLeg({label, game, key: slipKey(row, game), price: row.odds,
-  source: row.event + ' · FanDuel snapshot · ' + new Date(row.bookmaker_updated).toLocaleString()});
+  source: row.event + (row.provider === 'PropLine' ? ' · FanDuel via PropLine · ' : ' · FanDuel snapshot · ') + new Date(row.bookmaker_updated).toLocaleString()});
 });
 $('slip-add-manual').addEventListener('click', () => {
  const label = $('slip-manual-name').value.trim();
