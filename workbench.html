@@ -30,18 +30,21 @@ select{min-height:44px} .card [hidden]{display:none}
   <a href="./#rewards">Rewards</a>
 </nav>
 <main><a href="./">← NFL-Edge home</a><h1>Odds Workbench</h1>
-<section class="card" aria-labelledby="slip-heading">
-  <h2 id="slip-heading">Payout builder</h2>
+<section class="card" id="parlay-builder" aria-labelledby="slip-heading">
+  <h2 id="slip-heading">Parlay Builder</h2>
+  <p class="muted small">Add player props from the FanDuel snapshot or enter their odds manually. For a same-game parlay, enter FanDuel's combined price.</p>
+  <p id="slip-game-scope" hidden><span id="slip-game-name"></span> <button type="button" id="slip-clear-game">Show all games</button></p>
+  <p><a href="./#odds">Anytime TD by Game</a></p>
   <label for="slip-search">Find a player or prop</label>
   <input id="slip-search" type="search" placeholder="Try Ja’Marr Chase" autocomplete="off">
   <label for="slip-market">Market</label>
-  <select id="slip-market"><option value="">All published player props</option></select>
+  <select id="slip-market"><option value="">All published player props</option><option value="player_anytime_td">Anytime touchdown</option></select>
   <label for="slip-quote">Published selection</label>
   <select id="slip-quote"><option value="">Choose a selection</option></select>
   <p class="muted small" id="slip-feed" role="status">Loading FanDuel snapshot…</p>
   <p class="muted small" id="slip-coverage" role="status" hidden>Some game prices could not be loaded.</p>
   <button type="button" id="slip-add" disabled>Add selection</button>
-  <details class="slip-manual">
+  <details class="slip-manual" id="slip-manual">
     <summary>Enter a line manually</summary>
     <label for="slip-manual-name">Player and prop</label>
     <input id="slip-manual-name" maxlength="160" placeholder="Ja’Marr Chase anytime touchdown">
@@ -370,6 +373,13 @@ togglePlayerPicker();
 toggleGamePicker();
 calculate();
 const slip = [];
+const slipTdMarket = 'player_anytime_td';
+const slipKickoffFilter = Date.parse(params.get('filterKickoff'));
+let slipGameFilter = (params.get('filterGame') || '').trim();
+if (params.get('filterMarket') === slipTdMarket) $('slip-market').value = slipTdMarket;
+$('slip-game-scope').hidden = !slipGameFilter;
+$('slip-game-name').textContent = slipGameFilter;
+if (location.hash === '#advanced-calculator') $('advanced-calculator').open = true;
 let publishedProps = [];
 const marketLabels = {
  player_anytime_td: 'Anytime touchdown',
@@ -477,7 +487,9 @@ function filterSlipProps() {
  const market = $('slip-market').value;
  const matching = publishedProps.flatMap((row, index) => {
   const label = slipLabel(row) + ' · ' + row.event;
-  return (!market || market === row.market) && query.every(word => slipSearchKey(label).includes(word))
+  const gameMatches = !slipGameFilter || (slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
+   && (!Number.isFinite(slipKickoffFilter) || Math.abs(Date.parse(row.commence_time) - slipKickoffFilter) <= 30 * 60 * 1000));
+  return gameMatches && (!market || market === row.market) && query.every(word => slipSearchKey(label).includes(word))
    ? [new Option(label + ' · ' + slipAmerican(row.odds), String(index))] : [];
  });
  $('slip-quote').replaceChildren(new Option('Choose a selection', ''), ...matching);
@@ -501,19 +513,28 @@ async function loadSlipProps() {
   $('slip-coverage').hidden = !(Number.isInteger(data.events_failed) && data.events_failed > 0);
   publishedProps = (Array.isArray(data.markets) ? data.markets : [])
    .filter(row => typeof row?.market === 'string' && row.market.startsWith('player_')
+    && (row.market !== slipTdMarket || String(row.side ?? '').trim().toLowerCase() === 'yes')
     && typeof row.player === 'string' && row.player.trim() && typeof row.event === 'string' && row.event.trim() && slipPriceValid(row.odds) && Date.parse(row.commence_time) > now
     && slipFreshTimestamp(row.bookmaker_updated, now))
    .sort((a,b) => a.player.localeCompare(b.player) || slipLabel(a).localeCompare(slipLabel(b)));
-  for (const market of [...new Set(publishedProps.map(row => row.market))]) {
+  for (const market of [...new Set(publishedProps.map(row => row.market))].filter(value => value !== slipTdMarket)) {
    $('slip-market').add(new Option(slipMarket(market), market));
   }
   if (!publishedProps.length) $('slip-feed').textContent = 'No upcoming player-prop prices are available. Enter a line manually.';
   filterSlipProps();
  } catch {
   $('slip-feed').textContent = 'Current FanDuel snapshot prices are unavailable. Enter a line manually.';
+ } finally {
+  if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
  }
 }
 
+$('slip-clear-game').addEventListener('click', () => {
+ slipGameFilter = '';
+ $('slip-game-scope').hidden = true;
+ filterSlipProps();
+ $('slip-search').focus();
+});
 $('slip-search').addEventListener('input', filterSlipProps);
 $('slip-market').addEventListener('change', filterSlipProps);
 $('slip-quote').addEventListener('change', () => { $('slip-add').disabled = $('slip-quote').value === ''; });

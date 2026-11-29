@@ -5,6 +5,7 @@ import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -12,6 +13,24 @@ BASE = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
 OUTPUT = Path("data/odds.json")
 MARKETS = "player_anytime_td,player_reception_yds,player_rush_yds"
 MAX_EVENTS = 2
+PROVIDER_ERROR_CODES = {
+    "INVALID_KEY", "DEACTIVATED_KEY", "OUT_OF_USAGE_CREDITS", "EXCEEDED_FREQ_LIMIT",
+    "INVALID_MARKET", "INVALID_MARKET_COMBO", "INVALID_BOOKMAKERS", "EVENT_NOT_FOUND",
+}
+
+
+def report_odds_error(stage, error):
+    if isinstance(error, HTTPError):
+        try:
+            code = json.loads(error.read(4096)).get("error_code")
+        except (OSError, ValueError, AttributeError):
+            code = None
+        known_code = f" ({code})" if isinstance(code, str) and code in PROVIDER_ERROR_CODES else ""
+        print(f"FanDuel {stage} request failed: provider HTTP {error.code}{known_code}.")
+    elif isinstance(error, OSError):
+        print(f"FanDuel {stage} request failed: network error.")
+    else:
+        print(f"FanDuel {stage} request failed: invalid response.")
 
 
 def request(path, key, **params):
@@ -79,8 +98,8 @@ def collect(key, now):
             if not isinstance(board, dict) or board.get("id") != event["id"]:
                 raise ValueError("Odds board does not match the requested event")
             markets.extend(normalize([event], [board]))
-        except (OSError, ValueError, TypeError, AttributeError):
-            # Network exceptions can include a request URL with credentials.
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            report_odds_error('game odds', error)
             failed += 1
     return {
         "status": "ok" if markets else "fetch_failed" if failed else "no_markets",
@@ -104,10 +123,9 @@ def main():
         OUTPUT.write_text(json.dumps(result, indent=2, allow_nan=False))
         print(f"Published {len(result['markets'])} FanDuel outcomes across "
               f"{result['events_checked']} NFL events ({result['events_failed']} failed)")
-    except Exception:
-        # Do not expose exception messages: URLs or service errors may contain credentials.
+    except Exception as error:
+        report_odds_error('event list', error)
         OUTPUT.write_text(json.dumps({"status": "fetch_failed", "updated_at": now, "source": "The Odds API", "markets": []}, indent=2))
-        print("Odds request failed; publishing failure status without leaking request details")
 
 
 if __name__ == "__main__":
