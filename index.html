@@ -41,6 +41,10 @@
 <p><a id="td-workbench" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder" hidden>Open this game in the Parlay Builder</a></p>
 <ol id="td-rankings" hidden></ol>
 </section>
+<details class="panel" id="weekly-td"><summary><strong>This Week’s Anytime TD Scorers</strong></summary>
+<p class="compact-note" id="weekly-td-status" role="status">Loading the NFL schedule…</p>
+<div id="weekly-td-games"></div>
+</details>
 <div class="quick-links"><a class="quick-link" href="./odds.html"><strong>FanDuel Player Odds</strong><span><span id="odds-summary">Checking published odds…</span></span></a><a class="quick-link" href="./workbench.html#advanced-calculator"><strong>Single-Bet Calculator</strong><span>Break-even price and manual EV</span></a><a class="quick-link" href="./market.html"><strong>Two-Way Market Comparison</strong><span>Over/under prices and estimated vig</span></a><a class="quick-link" href="./market-audit.html"><strong>FanDuel Line Research</strong><span>Why market comparisons qualify or fail</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-research" aria-labelledby="tab-research" hidden>
 <section class="panel"><h2>Model Research Readiness</h2><p id="research-status" class="muted" role="status">Checking research coverage…</p><p id="research-detail" class="small muted"></p><p class="small notice">Research only. Injuries and game-day active status are not verified.</p></section>
@@ -330,9 +334,46 @@ let tdSnapshot = null;
 let tdScheduleReady = false;
 let tdSelected = new URLSearchParams(location.search).get('tdGame') || '';
 
+function weeklyTdGames(schedule, pricedGames) {
+ const prices = new Map(pricedGames.map(game => [game.key, game.leaders]));
+ return schedule.filter(game => game.schedule_week === 'current')
+  .sort((a,b) => Date.parse(a.start) - Date.parse(b.start))
+  .map(game => ({game, leaders: prices.get(String(game.id)) ?? []}));
+}
+
+function tdRankingItem(row) {
+ return node('li', '', row.player + ' · ' + rewardPrice(row.odds) + ' · ' + (row.chance * 100).toFixed(1) + '% implied');
+}
+
+function renderWeeklyTd(pricedGames) {
+ const matchups = weeklyTdGames(currentGames, pricedGames);
+ const root = $('weekly-td-games');
+ const count = matchups.filter(entry => entry.leaders.length).length;
+ $('weekly-td-status').textContent = !tdScheduleReady ? 'Loading the NFL schedule…'
+  : !matchups.length ? 'This week’s schedule is unavailable.'
+  : !tdSnapshot ? 'Checking FanDuel prices…'
+  : count + ' of ' + matchups.length + ' games have ranked scorers. Rankings use published FanDuel prices.';
+ root.replaceChildren();
+ for (const {game, leaders} of matchups) {
+  const item = node('article', 'game');
+  item.append(node('h3', 'section-heading', game.away.name + ' @ ' + game.home.name),
+   node('p', 'small muted', fmtDate(game.start)));
+  if (leaders.length) {
+   const rankings = node('ol');
+   rankings.append(...leaders.map(tdRankingItem));
+   item.append(rankings);
+  } else {
+   const started = gameGroup(game) !== 'scheduled' || Date.parse(game.start) <= Date.now();
+   item.append(node('p', 'small muted', started ? 'Game started · pregame rankings unavailable.' : 'No published Anytime TD prices yet.'));
+  }
+  root.append(item);
+ }
+}
+
 function renderAnytimeTd() {
  const picker = $('td-game');
  const games = anytimeTdMatchups(currentGames, anytimeTdGames(tdSnapshot || {}));
+ renderWeeklyTd(games);
  picker.replaceChildren(new Option(games.length ? 'Select a game' : tdScheduleReady && tdSnapshot ? 'No upcoming games' : 'Loading games…', ''));
  for (const game of games) picker.add(new Option(game.event + ' · ' + fmtDate(game.start) + (game.leaders.length ? '' : ' · No TD prices'), game.key));
  picker.disabled = games.length === 0;
@@ -349,7 +390,7 @@ function renderAnytimeTd() {
   builder.href = './workbench.html?' + filters + '#parlay-builder';
  }
  for (const row of game?.leaders ?? []) {
-  list.append(node('li', '', row.player + ' · ' + rewardPrice(row.odds) + ' · ' + (row.chance * 100).toFixed(1) + '% implied'));
+  list.append(tdRankingItem(row));
  }
  const priceStatus = !tdSnapshot ? 'Checking published FanDuel prices…'
   : tdSnapshot.coverage_note === 'credit_limit' ? 'The odds provider is out of monthly credits. You can enter FanDuel prices in the Parlay Builder.'

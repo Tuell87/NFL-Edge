@@ -155,6 +155,12 @@ class OddsCollectorTests(unittest.TestCase):
             ],
         }
         rows = mod.propline_td_rows([board], [], now)
+        late = {**board, "id": "2", "commence_time": "2026-12-01T01:15:00Z"}
+        week = [("away @ home", datetime(2026, 12, 1, 1, 15, tzinfo=timezone.utc))]
+        weekly = mod.propline_td_rows([board, late], [], now, week)
+        self.assertEqual(len(weekly), 3)
+        self.assertTrue(all(row["commence_time"] == "2026-12-01T01:15:00+00:00" for row in weekly))
+        self.assertEqual(mod.propline_td_rows([board], [], now, []), [])
         self.assertEqual([row["player"] for row in rows], ["First", "Second", "Third"])
         self.assertTrue(all(row["provider"] == "PropLine" and row["side"] == "Yes" for row in rows))
         self.assertEqual(mod.propline_td_rows([board], [rows[0]], now), [])
