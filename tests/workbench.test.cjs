@@ -31,3 +31,29 @@ test('payout includes stake and distinguishes combined and separate selections',
   assert.equal(slipTotals(legs, 10, false, 0).needsQuote, true);
  `, {assert});
 });
+
+test('game-scoped Anytime TD builder filters matchup and player independently', () => {
+ const vm = require('node:vm');
+ const fields = {
+  'slip-quote': {value: '', replaceChildren(...options) { this.options = options; }},
+  'slip-search': {value: 'Chase'},
+  'slip-market': {value: 'player_anytime_td'},
+  'slip-add': {}, 'slip-feed': {},
+ };
+ const kickoff = '2026-12-06T18:00:00Z';
+ const row = (player, event, commence_time = kickoff, market = 'player_anytime_td') => ({player, event, commence_time, market, odds: 150});
+ const props = [
+  row('Ja’Marr Chase', 'Away @ Home'), row('Other player', 'Away @ Home'),
+  row('Chase Other', 'Other @ Hosts'), row('Ja’Marr Chase', 'Away @ Home', '2026-12-13T18:00:00Z'),
+  row('Ja’Marr Chase', 'Away @ Home', kickoff, 'player_reception_yds'),
+ ];
+ const filter = html.slice(html.indexOf('function filterSlipProps'), html.indexOf('async function loadSlipProps'));
+ vm.runInNewContext(filter + '\nfilterSlipProps();', {
+  $: id => fields[id], Option: function(label, value) { Object.assign(this, {label, value}); },
+  publishedProps: props, slipGameFilter: 'Away @ Home', slipKickoffFilter: Date.parse(kickoff),
+  slipLabel: selection => selection.player, slipAmerican: String, slipSearchKey: value => value.toLowerCase(),
+ });
+ assert.equal(fields['slip-quote'].options.length, 2);
+ assert.match(fields['slip-quote'].options[1].label, /Ja’Marr Chase/);
+ assert.equal(fields['slip-add'].disabled, false);
+});

@@ -1,4 +1,6 @@
 import importlib.util
+from io import BytesIO
+from urllib.error import HTTPError
 import json
 import os
 import tempfile
@@ -52,6 +54,15 @@ class OddsCollectorTests(unittest.TestCase):
                 body = json.loads((Path(tmp) / "odds.json").read_text())
                 self.assertEqual(body["status"], "not_configured")
                 self.assertEqual(body["markets"], [])
+
+    def test_provider_error_logs_only_allowlisted_code_and_status(self):
+        for code in ("OUT_OF_USAGE_CREDITS", "unexpected-secret-token"):
+            error = HTTPError("https://example.test/?apiKey=secret", 401, "secret", {},
+                              BytesIO(json.dumps({"error_code": code, "message": "secret"}).encode()))
+            with self.subTest(code=code), patch("builtins.print") as printed:
+                mod.report_odds_error("game odds", error)
+                suffix = " (OUT_OF_USAGE_CREDITS)" if code == "OUT_OF_USAGE_CREDITS" else ""
+                printed.assert_called_once_with(f"FanDuel game odds request failed: provider HTTP 401{suffix}.")
 
     def test_bad_prices_are_excluded(self):
         events = [{"home_team": "A", "away_team": "B"}]

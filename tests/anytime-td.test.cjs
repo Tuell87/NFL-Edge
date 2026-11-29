@@ -42,3 +42,32 @@ test('anytime TD excludes stale, started, invalid and conflicting prices', () =>
  assert.equal(rank({...data, status: 'fetch_failed'}, now).length, 0);
  assert.equal(rank({...data, updated_at: '2026-11-28T17:00:00Z'}, now).length, 0);
 });
+
+const matchupSource = home.match(/function anytimeTdMatchups\([\s\S]+?\n}\n/)[0];
+const groupSource = home.match(/function gameGroup\([^\n]+/)[0];
+const matchSchedule = vm.runInNewContext(groupSource + '\n' + matchupSource + '\nanytimeTdMatchups');
+const scheduled = (id, away, home, start = '2026-11-30T01:00:00Z', state = 'pre') => ({
+ id, away: {name: away}, home: {name: home}, start, state,
+});
+
+test('upcoming ESPN games remain selectable when the odds feed fails', () => {
+ const games = matchSchedule([
+  scheduled('espn-1', 'Away', 'Home'),
+  scheduled('espn-2', 'Other', 'Hosts'),
+  scheduled('live', 'Live', 'Hosts', '2026-11-30T01:00:00Z', 'in'),
+  scheduled('started', 'Past', 'Hosts', '2026-11-29T17:00:00Z'),
+ ], rank({status: 'fetch_failed'}, now), now);
+ assert.deepEqual(Array.from(games, game => [game.key, game.leaders.length]), [['espn-1', 0], ['espn-2', 0]]);
+});
+
+test('rankings attach only to the scheduled matchup with matching teams and kickoff', () => {
+ const games = matchSchedule([
+  scheduled('espn-1', 'away', 'HOME', '2026-11-30T01:15:00Z'),
+  scheduled('espn-2', 'Away', 'Home', '2026-12-07T01:00:00Z'),
+  scheduled('wrong-home', 'Home', 'Away'),
+ ], rank(snapshot([row('First', -200)]), now), now);
+ const byId = Object.fromEntries(Array.from(games, game => [game.key, game]));
+ assert.equal(byId['espn-1'].leaders[0].player, 'First');
+ assert.equal(byId['espn-2'].leaders.length, 0);
+ assert.equal(byId['wrong-home'].leaders.length, 0);
+});
