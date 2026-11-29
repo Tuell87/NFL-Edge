@@ -3,7 +3,8 @@
 import json
 import math
 import os
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -12,7 +13,12 @@ from urllib.request import Request, urlopen
 BASE = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
 OUTPUT = Path("data/odds.json")
 MARKETS = "player_anytime_td,player_reception_yds,player_rush_yds"
-MAX_EVENTS = 2
+TD_MARKET = 'player_anytime_td'
+MAX_EVENTS = 8
+FULL_MARKET_EVENTS = 2
+MAX_LOOKAHEAD = timedelta(hours=12)
+FREE_MONTHLY_CREDITS = 500
+CREDIT_RESERVE = 25
 PROVIDER_ERROR_CODES = {
     "INVALID_KEY", "DEACTIVATED_KEY", "OUT_OF_USAGE_CREDITS", "EXCEEDED_FREQ_LIMIT",
     "INVALID_MARKET", "INVALID_MARKET_COMBO", "INVALID_BOOKMAKERS", "EVENT_NOT_FOUND",
@@ -33,9 +39,14 @@ def report_odds_error(stage, error):
         print(f"FanDuel {stage} request failed: invalid response.")
 
 
-def request(path, key, **params):
+def request(path, key, *, quota=None, **params):
     query = urlencode({"apiKey": key, **params})
     with urlopen(Request(f"{BASE}{path}?{query}", headers={"Accept": "application/json"}), timeout=25) as response:
+        if quota is not None:
+            for field in ('remaining', 'used'):
+                value = response.headers.get(f'x-requests-{field}', '')
+                if value.isascii() and value.isdecimal():
+                    quota[field] = int(value)
         return json.load(response)
 
 
@@ -77,33 +88,57 @@ def upcoming_events(events, now):
             start = datetime.fromisoformat(str(event.get("commence_time", "")).replace("Z", "+00:00"))
         except (TypeError, ValueError):
             continue
-        if start.tzinfo is not None and start > now and isinstance(event.get("id"), str) and event["id"]:
+        if start.tzinfo is not None and now < start <= now + MAX_LOOKAHEAD and isinstance(event.get("id"), str) and event["id"]:
             previous = eligible.get(event["id"])
             if previous is None or start < previous[0]:
                 eligible[event["id"]] = (start, event)
     return [event for _, event in sorted(eligible.values(), key=lambda entry: entry[0])[:MAX_EVENTS]]
 
 
+def credit_budget(remaining, used, now):
+    """Pace spending across the UTC month and leave a reserve on the key."""
+    days = monthrange(now.year, now.month)[1]
+    monthly = FREE_MONTHLY_CREDITS - CREDIT_RESERVE
+    allowance = monthly * now.day // days
+    # Hold back credits for the rest of the month, including the reserve.
+    return max(0, min(remaining - CREDIT_RESERVE, allowance - used))
+
+
 def collect(key, now):
-    listing = request("/events", key)
+    quota = {}
+    listing = request("/events", key, quota=quota)
     if not isinstance(listing, list):
         raise ValueError("Invalid odds event listing")
     events = upcoming_events(listing, now)
     markets = []
     failed = 0
-    for event in events:
+    checked = 0
+    budget = credit_budget(quota.get('remaining', 0), quota.get('used', FREE_MONTHLY_CREDITS), now)
+    selected = events[:budget]
+    extras = budget - len(selected)
+    for index, event in enumerate(selected):
+        markets_for_game = MARKETS if index < FULL_MARKET_EVENTS and extras >= 2 else TD_MARKET
+        if markets_for_game == MARKETS:
+            extras -= 2
+        checked += 1
         try:
             board = request(f"/events/{event['id']}/odds", key, regions="us",
-                            bookmakers="fanduel", markets=MARKETS, oddsFormat="american")
+                            bookmakers="fanduel", markets=markets_for_game, oddsFormat="american")
             if not isinstance(board, dict) or board.get("id") != event["id"]:
                 raise ValueError("Odds board does not match the requested event")
             markets.extend(normalize([event], [board]))
         except (OSError, ValueError, TypeError, AttributeError) as error:
             report_odds_error('game odds', error)
             failed += 1
+            if isinstance(error, HTTPError) and error.code in (401, 403, 429):
+                break
+    if events and not selected:
+        print("FanDuel game odds skipped: outside the available credit budget.")
     return {
         "status": "ok" if markets else "fetch_failed" if failed else "no_markets",
-        "events_checked": len(events),
+        **({"coverage_note": "credit_limit" if quota.get('remaining') == 0 else "credit_budget"}
+           if len(selected) < len(events) else {}),
+        "events_checked": checked,
         "events_failed": failed,
         "markets": markets,
     }

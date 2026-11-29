@@ -352,6 +352,8 @@ function renderAnytimeTd() {
   list.append(node('li', '', row.player + ' · ' + rewardPrice(row.odds) + ' · ' + (row.chance * 100).toFixed(1) + '% implied'));
  }
  const priceStatus = !tdSnapshot ? 'Checking published FanDuel prices…'
+  : tdSnapshot.coverage_note === 'credit_limit' ? 'The odds provider is out of monthly credits. You can enter FanDuel prices in the Parlay Builder.'
+  : tdSnapshot.coverage_note === 'credit_budget' ? 'No prices for this game in the current snapshot. The feed limits requests to stay within its monthly credits.'
   : tdSnapshot.status === 'fetch_failed' ? 'The FanDuel feed could not load prices. You can enter odds in the Parlay Builder.'
   : 'No fresh FanDuel anytime TD prices were published for this game.';
  $('td-status').textContent = game

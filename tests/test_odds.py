@@ -75,8 +75,8 @@ class OddsCollectorTests(unittest.TestCase):
         now = datetime(2026, 11, 22, tzinfo=timezone.utc)
         events = [
             {"id": key, "away_team": "Away", "home_team": "Home",
-             "commence_time": f"2026-11-{day}T18:00:00Z"}
-            for key, day in [("first", 23), ("second", 24)]
+             "commence_time": f"2026-11-22T{hour:02}:00:00Z"}
+            for key, hour in [("first", 5), ("second", 9)]
         ]
         board = {"id": "second", "bookmakers": [{"key": "fanduel", "markets": [
             {"key": "player_anytime_td", "outcomes": [
@@ -86,11 +86,50 @@ class OddsCollectorTests(unittest.TestCase):
             ]},
         ]}]}
         for bad in (OSError("failed request"), {"id": "wrong", "bookmakers": board["bookmakers"]}):
-            with self.subTest(bad=type(bad)), patch.object(mod, "request", side_effect=[events, bad, board]):
+            responses = iter([events, bad, board])
+
+            def request(path, key, *, quota=None, **params):
+                if quota is not None:
+                    quota.update(remaining=500, used=0)
+                response = next(responses)
+                if isinstance(response, Exception):
+                    raise response
+                return response
+
+            with self.subTest(bad=type(bad)), patch.object(mod, "request", side_effect=request):
                 result = mod.collect("test-key", now)
                 self.assertEqual(result["status"], "ok")
                 self.assertEqual(result["events_failed"], 1)
                 self.assertEqual([row["player"] for row in result["markets"]], ["Player B"])
+
+
+    def test_quota_is_paced_and_preserves_reserve(self):
+        for day, used, remaining, expected in [(1, 0, 500, 15), (1, 15, 485, 0),
+                                               (30, 474, 26, 1), (30, 475, 25, 0),
+                                               (30, 100, 19900, 375)]:
+            with self.subTest(day=day, used=used):
+                now = datetime(2026, 11, day, tzinfo=timezone.utc)
+                self.assertEqual(mod.credit_budget(remaining, used, now), expected)
+
+    def test_budget_pays_for_touchdown_coverage_before_other_markets(self):
+        now = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        events = [{"id": str(hour), "commence_time": f"2026-11-01T{hour:02}:00:00Z"}
+                  for hour in [13, 8, 3, 7]]
+        selected = []
+
+        def request(path, key, *, quota=None, **params):
+            if quota is not None:
+                quota.update(remaining=487, used=13)
+                return events
+            game = path.split("/")[2]
+            selected.append((game, params["markets"]))
+            return {"id": game, "bookmakers": []}
+
+        with patch.object(mod, "request", side_effect=request):
+            result = mod.collect("test-key", now)
+        self.assertEqual(selected, [("3", mod.TD_MARKET), ("7", mod.TD_MARKET)])
+        self.assertEqual(result["events_checked"], 2)
+        self.assertEqual(result["coverage_note"], "credit_budget")
 
 
 if __name__ == "__main__":
