@@ -51,6 +51,7 @@ class GamesTests(unittest.TestCase):
         self.assertEqual([(g["id"], g["state"]) for g in games],
                          [("current", "post"), ("upcoming", "pre")])
         self.assertEqual(coverage, "next_week_included")
+        self.assertEqual([game["schedule_week"] for game in games], ["current", "next"])
 
         def unavailable(url):
             if url == mod.URL:

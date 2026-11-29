@@ -65,13 +65,13 @@ def next_schedule_url(payload):
 
 def collect(get=fetch):
     payload = get(URL)
-    current = normalize(payload)
+    current = [{**game, "schedule_week": "current"} for game in normalize(payload)]
     next_url = next_schedule_url(payload)
     upcoming = []
     coverage = "current_week_only"
     if next_url:
         try:
-            upcoming = [game for game in normalize(get(next_url))
+            upcoming = [{**game, "schedule_week": "next"} for game in normalize(get(next_url))
                         if game["state"] == "pre" and game["id"]]
             if upcoming:
                 coverage = "next_week_included"

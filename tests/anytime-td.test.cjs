@@ -71,3 +71,17 @@ test('rankings attach only to the scheduled matchup with matching teams and kick
  assert.equal(byId['espn-2'].leaders.length, 0);
  assert.equal(byId['wrong-home'].leaders.length, 0);
 });
+
+test('weekly board keeps started and uncovered games and excludes next week', () => {
+ const source = home.match(/function weeklyTdGames\([\s\S]+?\n}\n/)[0];
+ const weekly = vm.runInNewContext(source + '\nweeklyTdGames');
+ const games = [
+  {id:'priced', start:'2026-11-29T18:00Z', schedule_week:'current'},
+  {id:'next', start:'2026-12-06T18:00Z', schedule_week:'next'},
+  {id:'started', start:'2026-11-26T18:00Z', state:'post', schedule_week:'current'},
+  {id:'uncovered', start:'2026-11-29T21:00Z', schedule_week:'current'},
+ ];
+ const rows = weekly(games, [{key:'priced', leaders:[{player:'Example'}]}, {key:'next',leaders:[{player:'Other'}]}]);
+ assert.deepEqual(Array.from(rows, entry => [entry.game.id, entry.leaders.length]),
+  [['started', 0], ['priced', 1], ['uncovered', 0]]);
+});

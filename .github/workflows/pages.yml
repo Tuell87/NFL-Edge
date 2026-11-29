@@ -39,13 +39,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Collect free NFL scoreboard
+        run: python3 scripts/fetch_games.py
       - name: Collect FanDuel odds using server-side secret
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
         run: python3 scripts/fetch_odds.py
-      - name: Collect free NFL scoreboard
-        run: python3 scripts/fetch_games.py
       - name: Collect free NFL player box scores
         run: python3 scripts/fetch_players.py
       - name: Collect box scores for completed scoreboard games

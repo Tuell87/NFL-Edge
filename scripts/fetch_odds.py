@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 
 BASE = "https://api.the-odds-api.com/v4/sports/americanfootball_nfl"
 OUTPUT = Path("data/odds.json")
+SCHEDULE = Path("data/games.json")
 MARKETS = "player_anytime_td,player_reception_yds,player_rush_yds"
 TD_MARKET = 'player_anytime_td'
 PROPLINE_URL = "https://api.prop-line.com/v1/sports/football_nfl/odds"
@@ -80,7 +81,7 @@ def normalize(events, boards):
     return results
 
 
-def upcoming_events(events, now):
+def upcoming_events(events, now, *, lookahead=MAX_LOOKAHEAD, limit=MAX_EVENTS):
     eligible = {}
     for event in events:
         if not isinstance(event, dict):
@@ -89,11 +90,11 @@ def upcoming_events(events, now):
             start = datetime.fromisoformat(str(event.get("commence_time", "")).replace("Z", "+00:00"))
         except (TypeError, ValueError):
             continue
-        if start.tzinfo is not None and now < start <= now + MAX_LOOKAHEAD and isinstance(event.get("id"), str) and event["id"]:
+        if start.tzinfo is not None and now < start <= now + lookahead and isinstance(event.get("id"), str) and event["id"]:
             previous = eligible.get(event["id"])
             if previous is None or start < previous[0]:
                 eligible[event["id"]] = (start, event)
-    return [event for _, event in sorted(eligible.values(), key=lambda entry: entry[0])[:MAX_EVENTS]]
+    return [event for _, event in sorted(eligible.values(), key=lambda entry: entry[0])[:limit]]
 
 
 def credit_budget(remaining, used, now):
@@ -158,7 +159,7 @@ def fresh_quote(value, now):
     return time is not None and now - timedelta(hours=24) <= time <= now + timedelta(minutes=5)
 
 
-def propline_td_rows(boards, primary, now):
+def propline_td_rows(boards, primary, now, week=None):
     """Publish a small selection of FanDuel prices for games missing primary TD coverage."""
     if not isinstance(boards, list):
         raise ValueError("Invalid backup board")
@@ -169,13 +170,19 @@ def propline_td_rows(boards, primary, now):
     ]
     rows = []
     seen_games = set()
-    for board in upcoming_events(boards, now):
+    # The backup's bulk call can cover the whole week without extra requests.
+    candidates = (upcoming_events(boards, now, lookahead=timedelta(days=8), limit=None)
+                  if week is not None else upcoming_events(boards, now))
+    for board in candidates:
         home, away = board.get("home_team"), board.get("away_team")
         if not all(isinstance(team, str) and team.strip() for team in (home, away)):
             continue
         event = f"{away.strip()} @ {home.strip()}"
         start = timestamp(board["commence_time"])
         matchup = (event.casefold(), start)
+        if week is not None and not any(name == matchup[0] and abs(time - start) <= timedelta(minutes=30)
+                                        for name, time in week):
+            continue
         if matchup in seen_games or any(
             name == matchup[0] and time is not None and abs(time - start) <= timedelta(minutes=30)
             for name, time in primary_games
@@ -221,11 +228,29 @@ def propline_td_rows(boards, primary, now):
     return rows
 
 
+def current_week_matchups(path):
+    try:
+        schedule = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if schedule.get("status") != "ok":
+        return None
+    week = []
+    for game in schedule.get("games", []):
+        if game.get("schedule_week") != "current" or game.get("state") != "pre":
+            continue
+        start = timestamp(game.get("start"))
+        away, home = game.get("away", {}).get("name"), game.get("home", {}).get("name")
+        if start is not None and away and home:
+            week.append((f"{away.strip()} @ {home.strip()}".casefold(), start))
+    return week
+
+
 def collect_propline(key, primary, now):
     query = urlencode({"markets": TD_MARKET, "bookmakers": "fanduel", "max_age": 900})
     request = Request(f"{PROPLINE_URL}?{query}", headers={"Accept": "application/json", "X-API-Key": key})
     with urlopen(request, timeout=20) as response:
-        return propline_td_rows(json.load(response), primary, now)
+        return propline_td_rows(json.load(response), primary, now, current_week_matchups(SCHEDULE))
 
 
 def main():
