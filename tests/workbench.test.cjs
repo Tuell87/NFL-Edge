@@ -36,7 +36,8 @@ test('game-scoped Anytime TD builder filters matchup and player independently', 
  const vm = require('node:vm');
  const fields = {
   'slip-quote': {value: '', replaceChildren(...options) { this.options = options; }},
-  'slip-search': {value: 'Chase'},
+  'slip-search': {value: ''},
+  'slip-player': {value: 'ja’marr chase'},
   'slip-market': {value: 'player_anytime_td'},
   'slip-add': {}, 'slip-feed': {},
  };
@@ -56,4 +57,19 @@ test('game-scoped Anytime TD builder filters matchup and player independently', 
  assert.equal(fields['slip-quote'].options.length, 2);
  assert.match(fields['slip-quote'].options[1].label, /Ja’Marr Chase/);
  assert.equal(fields['slip-add'].disabled, false);
+});
+
+test('parlay player choices use matching rosters when prices are unavailable', () => {
+ const vm = require('node:vm');
+ const source = html.slice(html.indexOf('function slipPlayerOptions'), html.indexOf('function renderSlipPlayers'));
+ const names = vm.runInNewContext(source + '\nslipPlayerOptions', {
+  slipSearchKey: value => value.toLowerCase(), nameOrder: new Intl.Collator('en'),
+ });
+ const teams = [
+  {team:'Away', athletes:[{player:'Player Z'},{player:'Player A'}]},
+  {team:'Home', athletes:[{player:'Player B'},{player:'Player A'}]},
+  {team:'Other', athletes:[{player:'Unrelated Player'}]},
+ ];
+ assert.deepEqual(Array.from(names(teams, [], 'Away @ Home')), ['Player A','Player B','Player Z']);
+ assert.deepEqual(Array.from(names(teams, [{player:'Listed Prop'}], 'Away @ Home')), ['Listed Prop','Player A','Player B','Player Z']);
 });
