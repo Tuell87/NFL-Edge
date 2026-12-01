@@ -4,8 +4,10 @@ import json
 import math
 import os
 from calendar import monthrange
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -15,6 +17,7 @@ OUTPUT = Path("data/odds.json")
 SCHEDULE = Path("data/games.json")
 MARKETS = "player_anytime_td,player_reception_yds,player_rush_yds"
 TD_MARKET = 'player_anytime_td'
+TD_BOOKMAKERS = 'fanduel,draftkings,betmgm,caesars'
 PROPLINE_URL = "https://api.prop-line.com/v1/sports/football_nfl/odds"
 MAX_EVENTS = 8
 FULL_MARKET_EVENTS = 2
@@ -52,9 +55,37 @@ def request(path, key, *, quota=None, **params):
         return json.load(response)
 
 
-def normalize(events, boards):
+def td_market_consensus(board, now):
+    """One fresh Yes price per book, using the Terminal's median implied chance."""
+    books = defaultdict(lambda: defaultdict(set))
+    for book in board.get("bookmakers") or []:
+        if book.get("key") not in TD_BOOKMAKERS.split(","):
+            continue
+        for market in book.get("markets") or []:
+            if market.get("key") != TD_MARKET or not fresh_quote(market.get("last_update"), now):
+                continue
+            for outcome in market.get("outcomes") or []:
+                price = outcome.get("price")
+                player = outcome.get("description")
+                if (str(outcome.get("name")).strip().lower() != "yes"
+                        or not isinstance(player, str) or not player.strip()
+                        or outcome.get("point") is not None or type(price) is not int
+                        or not 100 <= abs(price) <= 2**53 - 1):
+                    continue
+                chance = 100 / (price + 100) if price > 0 else -price / (100 - price)
+                books[" ".join(player.split()).lower()][book["key"]].add(chance)
+    consensus = {}
+    for player, prices in books.items():
+        usable = [next(iter(values)) for values in prices.values() if len(values) == 1]
+        if len(usable) >= 2:
+            consensus[player] = {"chance": median(usable), "books": len(usable)}
+    return consensus
+
+
+def normalize(events, boards, now=None):
     results = []
     for event, board in zip(events, boards):
+        consensus = td_market_consensus(board, now) if now else {}
         for bookmaker in board.get("bookmakers") or []:
             if bookmaker.get("key") != "fanduel":
                 continue
@@ -67,11 +98,15 @@ def normalize(events, boards):
                     line = outcome.get("point")
                     if line is not None and (type(line) not in (int, float) or not -(2**53 - 1) <= line <= 2**53 - 1):
                         continue
+                    player = outcome.get("description", "")
+                    reference = (consensus.get(" ".join(player.split()).lower())
+                                 if market.get("key") == TD_MARKET and isinstance(player, str) else None)
                     results.append({
                         "event": f"{event.get('away_team', '')} @ {event.get('home_team', '')}",
                         "commence_time": event.get("commence_time"),
                         "market": market.get("key"),
-                        "player": outcome.get("description", ""),
+                        "player": player,
+                        **({"td_consensus": reference} if reference else {}),
                         "side": outcome.get("name", ""),
                         "line": line,
                         "odds": int(price),
@@ -125,10 +160,10 @@ def collect(key, now):
         checked += 1
         try:
             board = request(f"/events/{event['id']}/odds", key, regions="us",
-                            bookmakers="fanduel", markets=markets_for_game, oddsFormat="american")
+                            bookmakers=TD_BOOKMAKERS, markets=markets_for_game, oddsFormat="american")
             if not isinstance(board, dict) or board.get("id") != event["id"]:
                 raise ValueError("Odds board does not match the requested event")
-            markets.extend(normalize([event], [board]))
+            markets.extend(normalize([event], [board], now))
         except (OSError, ValueError, TypeError, AttributeError) as error:
             report_odds_error('game odds', error)
             failed += 1
@@ -160,7 +195,7 @@ def fresh_quote(value, now):
 
 
 def propline_td_rows(boards, primary, now, week=None):
-    """Publish a small selection of FanDuel prices for games missing primary TD coverage."""
+    """Publish FanDuel candidates for games missing primary TD coverage."""
     if not isinstance(boards, list):
         raise ValueError("Invalid backup board")
     primary_games = [
@@ -224,7 +259,7 @@ def propline_td_rows(boards, primary, now, week=None):
                         players[key] = (seen, previous[1], True)
         candidates = [row for _, row, conflicting in players.values() if not conflicting]
         # Among valid American prices, the smaller signed price implies a higher chance.
-        rows.extend(sorted(candidates, key=lambda row: (row["odds"], row["player"].casefold()))[:3])
+        rows.extend(sorted(candidates, key=lambda row: (row["odds"], row["player"].casefold())))
     return rows
 
 
