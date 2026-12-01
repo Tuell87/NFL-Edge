@@ -17,6 +17,7 @@ OUTPUT = Path("data/odds.json")
 SCHEDULE = Path("data/games.json")
 MARKETS = "player_anytime_td,player_reception_yds,player_rush_yds"
 TD_MARKET = 'player_anytime_td'
+GAME_MARKETS = ('h2h', 'spreads', 'totals')
 TD_BOOKMAKERS = 'fanduel,draftkings,betmgm,caesars'
 PROPLINE_URL = "https://api.prop-line.com/v1/sports/football_nfl/odds"
 MAX_EVENTS = 8
@@ -116,6 +117,37 @@ def normalize(events, boards, now=None):
     return results
 
 
+def game_market_rows(boards, now):
+    """Publish upcoming main FanDuel game markets separately from player props."""
+    if not isinstance(boards, list):
+        raise ValueError("Invalid game-market board")
+    rows = []
+    for event in boards:
+        start = timestamp(event.get("commence_time"))
+        away, home = event.get("away_team"), event.get("home_team")
+        if not start or not now < start <= now + timedelta(days=8) or not away or not home:
+            continue
+        for book in event.get("bookmakers") or []:
+            if book.get("key") != "fanduel":
+                continue
+            for market in book.get("markets") or []:
+                key = market.get("key")
+                updated = market.get("last_update") or book.get("last_update")
+                if key not in GAME_MARKETS or not fresh_quote(updated, now):
+                    continue
+                for outcome in market.get("outcomes") or []:
+                    side, line, price = outcome.get("name"), outcome.get("point"), outcome.get("price")
+                    allowed = ("Over", "Under") if key == "totals" else (away, home)
+                    if side not in allowed or type(price) is not int or not 100 <= abs(price) <= 2**53 - 1:
+                        continue
+                    if key != "h2h" and (type(line) not in (int, float) or not math.isfinite(line)):
+                        continue
+                    rows.append({"event": f"{away} @ {home}", "commence_time": start.isoformat(),
+                                 "market": key, "player": "", "side": side, "line": line if key != "h2h" else None,
+                                 "odds": price, "bookmaker_updated": updated})
+    return rows
+
+
 def upcoming_events(events, now, *, lookahead=MAX_LOOKAHEAD, limit=MAX_EVENTS):
     eligible = {}
     for event in events:
@@ -151,6 +183,17 @@ def collect(key, now):
     failed = 0
     checked = 0
     budget = credit_budget(quota.get('remaining', 0), quota.get('used', FREE_MONTHLY_CREDITS), now)
+    game_markets = []
+    # A single league-wide call covers the main board at three market credits.
+    # Leave room for one TD request if at least one game is near kickoff.
+    if budget >= len(GAME_MARKETS) + bool(events):
+        budget -= len(GAME_MARKETS)
+        try:
+            board = request("/odds", key, bookmakers="fanduel",
+                            markets=",".join(GAME_MARKETS), oddsFormat="american")
+            game_markets = game_market_rows(board, now)
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            report_odds_error("main game markets", error)
     selected = events[:budget]
     extras = budget - len(selected)
     for index, event in enumerate(selected):
@@ -178,6 +221,7 @@ def collect(key, now):
         "events_checked": checked,
         "events_failed": failed,
         "markets": markets,
+        "game_markets": game_markets,
     }
 
 

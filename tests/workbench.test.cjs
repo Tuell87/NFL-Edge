@@ -73,3 +73,36 @@ test('parlay player choices use matching rosters when prices are unavailable', (
  assert.deepEqual(Array.from(names(teams, [], 'Away @ Home')), ['Player A','Player B','Player Z']);
  assert.deepEqual(Array.from(names(teams, [{player:'Listed Prop'}], 'Away @ Home')), ['Listed Prop','Player A','Player B','Player Z']);
 });
+
+test('likely parlays share strong legs, rank by chance, and reject incompatible same-game legs', () => {
+ const vm = require('node:vm');
+ const priceHelpers = html.slice(html.indexOf('const slipPriceValid'), html.indexOf('function slipTotals'));
+ const ranking = html.slice(html.indexOf('const likelyGameKey'), html.indexOf('let likelyData'));
+ vm.runInNewContext(priceHelpers + ranking + `
+  const now = Date.parse('2026-12-01T00:00Z');
+  const base = {event:'Away @ Home', commence_time:'2026-12-01T01:00Z', bookmaker_updated:'2026-12-01T00:00Z', player:''};
+  const game_markets = [
+   {...base, market:'h2h', side:'Home', odds:-300},
+   {...base, market:'h2h', side:'Away', odds:270},
+   {...base, market:'spreads', side:'Home', line:-6, odds:-150},
+   {...base, market:'totals', side:'Over', line:45.5, odds:-130},
+   {...base, market:'totals', side:'Under', line:45.5, odds:120},
+  ];
+  const markets = [
+   {...base, market:slipTdMarket, side:'Yes', player:'Runner', odds:-190, commence_time:'2026-12-01T01:10Z'},
+   {...base, market:slipTdMarket, side:'Yes', player:'Expired', odds:-999, bookmaker_updated:'2026-11-29T23:59Z'},
+   {...base, market:slipTdMarket, side:'Yes', player:'Started', odds:-999, commence_time:'2026-11-30T23:59Z'},
+  ];
+  const candidates = likelyCandidates({updated_at: base.bookmaker_updated, markets, game_markets}, now);
+  assert.equal(candidates.length, 6);
+  assert.equal(new Set(candidates.map(candidate => candidate.game)).size, 1);
+  const {tickets} = likelyTickets(candidates, 2, 6);
+  assert.equal(tickets.length, 6);
+  assert.equal(tickets[0].legs[0].row.side, 'Home');
+  assert.equal(tickets[0].legs[1].row.player, 'Runner');
+  assert.equal(tickets[1].legs[0].row.side, 'Home');
+  assert.ok(tickets[0].chance > tickets.at(-1).chance);
+  assert.ok(tickets.every(ticket => likelyCompatible(...ticket.legs)));
+  assert.equal(new Set(tickets.map(ticket => JSON.stringify(ticket.legs.map(leg => leg.label)))).size, 6);
+ `, {assert, slipTdMarket: 'player_anytime_td', slipMarket: String});
+});

@@ -26,7 +26,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <button class="tab" type="button" role="tab" id="tab-rewards" aria-controls="panel-rewards" aria-selected="false" tabindex="-1" data-tab="rewards">Rewards</button>
 </nav>
 <section class="tab-panel" role="tabpanel" id="panel-games" aria-labelledby="tab-games">
-<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Find props or enter your own odds</span></a><a class="quick-link" href="./#odds"><strong>Anytime TD by Game</strong><span>Choose a matchup and see available prices</span></a></div>
+<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Build the most likely parlays</span></a><a class="quick-link" href="./#odds"><strong>Anytime TD by Game</strong><span>Choose a matchup and see available prices</span></a></div>
 <section class="panel"><div class="row"><h2>NFL Games</h2><button id="refresh" type="button">Refresh</button></div><p id="games-status" class="muted" role="status">Loading game schedule…</p><p id="games-time" class="small muted"></p><div class="game-filters" role="group" aria-label="Game status filter"><button class="game-filter" type="button" data-filter="all" aria-pressed="true">All</button><button class="game-filter" type="button" data-filter="scheduled" aria-pressed="false">Upcoming</button><button class="game-filter" type="button" data-filter="live" aria-pressed="false">Live</button><button class="game-filter" type="button" data-filter="final" aria-pressed="false">Final</button></div><div id="games"></div></section>
 <p class="compact-note">ESPN scoreboard snapshot. Scores and start times may change between refreshes.</p></section>
 <section class="tab-panel" role="tabpanel" id="panel-players" aria-labelledby="tab-players" hidden>
@@ -34,7 +34,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <div class="quick-links"><a class="quick-link" href="./players.html"><strong>Recent Player Statistics</strong><span>Search latest completed-game stats</span></a><a class="quick-link" href="./history.html"><strong>Historical Player Game Logs</strong><span>Search historical games by player or team</span></a><a class="quick-link" href="./matchups.html"><strong>Upcoming Matchup Readiness</strong><span>Upcoming opponent pairings · no picks</span></a><a class="quick-link" href="./compare.html"><strong>Historical Prop Comparison</strong><span>Historical lines vs past yardage</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-odds" aria-labelledby="tab-odds" hidden>
 <h2>Odds &amp; Tools</h2>
-<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Combine player props and calculate payouts</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Build an Anytime TD Parlay</strong><span>Open the builder with Anytime TD selected</span></a></div>
+<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Rank game markets and player props by chance</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Build an Anytime TD Parlay</strong><span>Open the builder with Anytime TD selected</span></a></div>
 <section class="panel reward-form" aria-labelledby="td-heading">
 <h3 id="td-heading">Top Anytime TD Scorers</h3>
 <p class="compact-note" id="td-method">Ranks up to three by estimated scoring chance using fresh sportsbook prices and available ESPN context. Estimates are experimental. FanDuel prices include sportsbook margin.</p>
@@ -472,7 +472,7 @@ function renderAnytimeTd() {
  if (game) {
   const quote = game.quote ?? game;
   const filters = new URLSearchParams({filterMarket:'player_anytime_td', filterGame:quote.event, filterKickoff:new Date(quote.start).toISOString()});
-  builder.href = './workbench.html?' + filters + '#parlay-builder';
+  builder.href = './workbench.html?' + filters + '#likely-parlays';
  }
  for (const row of game?.leaders ?? []) {
   list.append(tdRankingItem(row));

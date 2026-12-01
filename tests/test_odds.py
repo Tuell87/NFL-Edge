@@ -110,6 +110,8 @@ class OddsCollectorTests(unittest.TestCase):
             def request(path, key, *, quota=None, **params):
                 if quota is not None:
                     quota.update(remaining=500, used=0)
+                if path == "/odds":
+                    return []
                 response = next(responses)
                 if isinstance(response, Exception):
                     raise response
@@ -150,6 +152,30 @@ class OddsCollectorTests(unittest.TestCase):
         self.assertEqual(result["events_checked"], 2)
         self.assertEqual(result["coverage_note"], "credit_budget")
 
+
+    def test_league_board_uses_one_bounded_request_and_publishes_game_markets_separately(self):
+        now = datetime(2026, 11, 22, 19, tzinfo=timezone.utc)
+        event = {"id": "one", "home_team": "Home", "away_team": "Away",
+                 "commence_time": "2026-11-22T20:00:00Z"}
+        book = {"key": "fanduel", "last_update": now.isoformat(), "markets": [
+            {"key": "h2h", "outcomes": [{"name": "Home", "price": -220}]},
+            {"key": "totals", "outcomes": [{"name": "Over", "price": -110, "point": 43.5}]},
+        ]}
+        with patch.object(mod, "request") as request:
+            # Default quota has no usable credits unless the listing supplied headers.
+            def collect_request(path, key, *, quota=None, **params):
+                if quota is not None:
+                    quota.update(remaining=500, used=0)
+                return responses[path]
+
+            responses = {"/events": [event], "/odds": [{**event, "bookmakers": [book]}],
+                         "/events/one/odds": event}
+            request.side_effect = collect_request
+            result = mod.collect("test-key", now)
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["/events", "/odds", "/events/one/odds"])
+        self.assertEqual(result["markets"], [])
+        self.assertEqual([(row["market"], row["side"], row["line"]) for row in result["game_markets"]],
+                         [("h2h", "Home", None), ("totals", "Over", 43.5)])
 
     def test_backup_publishes_fresh_fanduel_touchdown_candidates(self):
         now = datetime(2026, 11, 29, 17, tzinfo=timezone.utc)
