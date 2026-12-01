@@ -69,7 +69,7 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
   </section>
   <section id="game-tools">
     <h2>Tools</h2>
-    <a href="./workbench.html">Open Odds Workbench</a>
+    <a id="game-parlay" href="./workbench.html#likely-parlays">Build a same-game parlay</a>
   </section>
 </main>
 <script>
@@ -287,6 +287,9 @@ async function loadMatchup() {
    if (final) await showBoxScore(game);
    return;
   }
+  $('game-parlay').href = './workbench.html?' + new URLSearchParams({
+    filterGame: game.away.name + ' @ ' + game.home.name, filterKickoff: game.start,
+  }) + '#likely-parlays';
   $('markets').hidden = false;
   try {
     const snapshot = await readSnapshot('odds');
@@ -296,7 +299,10 @@ async function loadMatchup() {
       $('odds-status').textContent = 'The published FanDuel snapshot is out of date.';
       return;
     }
-    const rows = matchingMarkets(game, Array.isArray(snapshot.markets) ? snapshot.markets : [], now);
+    const rows = matchingMarkets(game, [
+      ...(Array.isArray(snapshot.markets) ? snapshot.markets : []),
+      ...(Array.isArray(snapshot.game_markets) ? snapshot.game_markets : []),
+    ], now);
     const checked = Date.parse(snapshot.updated_at);
     $('odds-status').textContent = rows.length
       ? 'Snapshot prices may change.' + (Number.isFinite(checked) ? ' Feed checked ' + new Date(checked).toLocaleString() + '.' : '')
