@@ -45,7 +45,8 @@ test('anytime TD excludes stale, started, invalid and conflicting prices', () =>
 
 const matchupSource = home.match(/function anytimeTdMatchups\([\s\S]+?\n}\n/)[0];
 const groupSource = home.match(/function gameGroup\([^\n]+/)[0];
-const matchSchedule = vm.runInNewContext(groupSource + '\n' + matchupSource + '\nanytimeTdMatchups');
+const contextSource = home.match(/function tdContextLeaders\([\s\S]+?\n}\n/)[0];
+const matchSchedule = vm.runInNewContext([groupSource, contextSource, matchupSource, 'anytimeTdMatchups'].join('\n'));
 const scheduled = (id, away, home, start = '2026-11-30T01:00:00Z', state = 'pre') => ({
  id, away: {name: away}, home: {name: home}, start, state,
 });
@@ -84,4 +85,19 @@ test('weekly board keeps started and uncovered games and excludes next week', ()
  const rows = weekly(games, [{key:'priced', leaders:[{player:'Example'}]}, {key:'next',leaders:[{player:'Other'}]}]);
  assert.deepEqual(Array.from(rows, entry => [entry.game.id, entry.leaders.length]),
   [['started', 0], ['priced', 1], ['uncovered', 0]]);
+});
+
+test('fresh ESPN context can promote a player outside the market top three and suppress an injury', () => {
+ const schedule = [scheduled('espn-1', 'Away', 'Home')];
+ const quotes = rank(snapshot([row('Injured', -200), row('First', -130), row('Second', 100), row('Promoted', 125)]), now);
+ const games = {'espn-1': {start: schedule[0].start, players: {
+  injured: {injury: 'OUT'},
+  promoted: {games: 6, scored: 6, opportunities: 10, recent_opportunities: 15, opponent_multiplier: 1.4},
+ }}};
+ const [game] = matchSchedule(schedule, quotes, now, {checked_at: updated, games});
+ assert.deepEqual(Array.from(game.leaders, player => player.player), ['Promoted', 'First', 'Second']);
+ assert.equal(game.leaders[0].chance, 100 / 225);
+ assert.ok(game.leaders[0].estimate > game.leaders[0].chance);
+ const [stale] = matchSchedule(schedule, quotes, now, {checked_at:'2026-11-28T17:00Z', games});
+ assert.deepEqual(Array.from(stale.leaders, player => player.player), ['Injured', 'First', 'Second']);
 });

@@ -37,7 +37,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Combine player props and calculate payouts</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Build an Anytime TD Parlay</strong><span>Open the builder with Anytime TD selected</span></a></div>
 <section class="panel reward-form" aria-labelledby="td-heading">
 <h3 id="td-heading">Top Anytime TD Scorers</h3>
-<p class="compact-note" id="td-method">Ranked by FanDuel price-implied scoring chance, including sportsbook margin. Coverage is limited to games with published prices.</p>
+<p class="compact-note" id="td-method">Ranks up to three by estimated scoring chance using fresh sportsbook prices and available ESPN context. Estimates are experimental. FanDuel prices include sportsbook margin.</p>
 <label>Choose an upcoming game<select id="td-game" aria-describedby="td-method" disabled></select></label>
 <p id="td-status" role="status">Loading the ESPN schedule and FanDuel prices…</p>
 <p><a id="td-workbench" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder" hidden>Open this game in the Parlay Builder</a></p>
@@ -315,19 +315,55 @@ function anytimeTdGames(snapshot, now = Date.now()) {
   const prior = players.get(playerKey);
   if (!prior || updated > prior.updated) {
    const chance = row.odds > 0 ? 100 / (row.odds + 100) : -row.odds / (100 - row.odds);
-   players.set(playerKey, {player, odds: row.odds, chance, updated, provider: row.provider, conflicting: false});
+   const consensus = row.td_consensus;
+   const hasConsensus = consensus?.books >= 2 && consensus.chance > 0 && consensus.chance < 1;
+   const market = hasConsensus ? consensus.chance : chance;
+   players.set(playerKey, {player, odds: row.odds, chance, market, books: hasConsensus ? consensus.books : 0,
+    updated, provider: row.provider, conflicting: false});
   } else if (updated === prior.updated && row.odds !== prior.odds) {
    prior.conflicting = true;
   }
  }
- return [...games.values()].map(({key, event, start, players}) => ({
-  key, event, start,
-  leaders: [...players.values()].filter(row => !row.conflicting)
-   .sort((a, b) => b.chance - a.chance || a.player.localeCompare(b.player)).slice(0, 3),
- })).filter(game => game.leaders.length).sort((a, b) => a.start - b.start || a.event.localeCompare(b.event));
+ return [...games.values()].map(({key, event, start, players}) => {
+  const candidates = [...players.values()].filter(row => !row.conflicting)
+   .sort((a, b) => b.market - a.market || b.chance - a.chance || a.player.localeCompare(b.player));
+  return {key, event, start, candidates, leaders: candidates.slice(0, 3)};
+ }).filter(game => game.leaders.length).sort((a, b) => a.start - b.start || a.event.localeCompare(b.event));
 }
 
-function anytimeTdMatchups(schedule, pricedGames, now = Date.now()) {
+function tdContextLeaders(quote, context) {
+ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+ return quote.candidates.flatMap(row => {
+  const player = row.player.toLowerCase();
+  const factors = Object.hasOwn(context.players, player) ? context.players[player] : {};
+  if (['OUT', 'IR'].includes(factors.injury)) return [];
+  let estimate = row.market;
+  const notes = [];
+  if (factors.games >= 3) {
+   // Treat the price as the prior and shrink small recent samples toward it.
+   const priorGames = 15;
+   const recentRate = (factors.scored + row.market * priorGames) / (factors.games + priorGames);
+   estimate = recentRate;
+   notes.push('TD in ' + factors.scored + '/' + factors.games + ' recent games');
+   if (factors.opportunities > 0 && Number.isFinite(factors.recent_opportunities)) {
+    const usageRatio = factors.recent_opportunities / factors.opportunities;
+    estimate *= 1 + 0.2 * (clamp(usageRatio, 0.5, 1.5) - 1);
+    notes.push(factors.recent_opportunities + ' carries + targets per game over last 2');
+   }
+   if (Number.isFinite(factors.opponent_multiplier)) {
+    estimate *= 1 + 0.25 * (clamp(factors.opponent_multiplier, 0.6, 1.4) - 1);
+    notes.push('opponent TD allowance ' + Math.round(factors.opponent_multiplier * 100) + '% of average');
+   }
+  }
+  if (factors.injury) notes.push('ESPN: ' + factors.injury.toLowerCase());
+  if (factors.injury === 'DOUBTFUL') estimate *= 0.5;
+  if (factors.injury === 'QUESTIONABLE') estimate *= 0.9;
+  return [{...row, estimate: clamp(estimate, 0, 1), notes,
+   adjusted: factors.games >= 3 || ['DOUBTFUL', 'QUESTIONABLE'].includes(factors.injury)}];
+ }).sort((a, b) => b.estimate - a.estimate || b.chance - a.chance || a.player.localeCompare(b.player)).slice(0, 3);
+}
+
+function anytimeTdMatchups(schedule, pricedGames, now = Date.now(), context = {}) {
  const key = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
  if (!schedule.length) return pricedGames;
  return schedule.flatMap(game => {
@@ -337,24 +373,39 @@ function anytimeTdMatchups(schedule, pricedGames, now = Date.now()) {
   if (!game.id || !away || !home || !(start > now) || gameGroup(game) !== 'scheduled') return [];
   const event = away + ' @ ' + home;
   const matches = pricedGames.filter(quote => key(quote.event) === key(event) && Math.abs(quote.start - start) <= 30 * 60 * 1000);
-  return [{key: String(game.id), event, start, quote: matches.length === 1 ? matches[0] : undefined,
-   leaders: matches.length === 1 ? matches[0].leaders : []}];
+  const quote = matches.length === 1 ? matches[0] : undefined;
+  const checked = Date.parse(context.checked_at);
+  const candidateContext = context.games?.[game.id];
+  const current = checked <= now && now - checked <= 12 * 60 * 60 * 1000
+   && Date.parse(candidateContext?.start) === start && candidateContext.players
+   ? candidateContext : undefined;
+  const leaders = quote && current ? tdContextLeaders(quote, current) : quote?.leaders ?? [];
+  return [{key: String(game.id), event, start, quote, leaders, temperature: current?.temperature}];
  }).sort((a, b) => a.start - b.start || a.event.localeCompare(b.event));
 }
 
 let tdSnapshot = null;
+let tdContext = {};
 let tdScheduleReady = false;
 let tdSelected = new URLSearchParams(location.search).get('tdGame') || '';
 
 function weeklyTdGames(schedule, pricedGames) {
- const prices = new Map(pricedGames.map(game => [game.key, game.leaders]));
+ const prices = new Map(pricedGames.map(game => [game.key, game]));
  return schedule.filter(game => game.schedule_week === 'current')
   .sort((a,b) => Date.parse(a.start) - Date.parse(b.start))
-  .map(game => ({game, leaders: prices.get(String(game.id)) ?? []}));
+  .map(game => ({game, leaders: prices.get(String(game.id))?.leaders ?? [],
+   temperature: prices.get(String(game.id))?.temperature,
+   hasQuotes: Boolean(prices.get(String(game.id))?.quote)}));
 }
 
 function tdRankingItem(row) {
- return node('li', '', row.player + ' · ' + rewardPrice(row.odds) + ' · ' + (row.chance * 100).toFixed(1) + '% implied');
+ const label = (row.chance * 100).toFixed(1) + '% FanDuel implied';
+ const estimate = row.adjusted ? ' · ' + Math.round(row.estimate * 100) + '% estimated' : '';
+ const item = node('li', '', row.player + estimate + ' · ' + rewardPrice(row.odds) + ' · ' + label);
+ const notes = [...(row.notes ?? [])];
+ if (row.books) notes.unshift((row.market * 100).toFixed(1) + '% median implied across ' + row.books + ' books');
+ if (notes.length) item.append(node('div', 'small muted', notes.join(' · ')));
+ return item;
 }
 
 let weeklyTdResults = null;
@@ -365,9 +416,9 @@ function renderWeeklyTd(pricedGames) {
  $('weekly-td-status').textContent = !tdScheduleReady ? 'Loading the NFL schedule…'
   : !matchups.length ? 'This week’s schedule is unavailable.'
   : !tdSnapshot ? 'Checking FanDuel prices…'
-  : count + ' of ' + matchups.length + ' games have ranked scorers. Rankings use published FanDuel prices.';
+  : count + ' of ' + matchups.length + ' games have ranked scorers. Estimates include available ESPN context. Market-only entries show the sportsbook baseline.';
  root.replaceChildren();
- for (const {game, leaders} of matchups) {
+ for (const {game, leaders, temperature, hasQuotes} of matchups) {
   const item = node('article', 'game');
   item.append(node('h3', 'section-heading', game.away.name + ' @ ' + game.home.name),
    node('p', 'small muted', fmtDate(game.start)));
@@ -391,12 +442,14 @@ function renderWeeklyTd(pricedGames) {
      : weeklyTdResults ? 'Touchdown results unavailable.' : 'Loading touchdown results…'));
    }
   } else if (leaders.length) {
+   if (Number.isInteger(temperature)) item.append(node('p', 'small muted', 'ESPN forecast: ' + temperature + '°F'));
    const rankings = node('ol');
    rankings.append(...leaders.map(tdRankingItem));
    item.append(rankings);
   } else {
    const started = gameGroup(game) !== 'scheduled' || Date.parse(game.start) <= Date.now();
-   item.append(node('p', 'small muted', started ? 'In progress · results appear after the game is final.' : 'No published Anytime TD prices yet.'));
+   item.append(node('p', 'small muted', started ? 'In progress · results appear after the game is final.'
+    : hasQuotes ? 'No eligible scorers after applying ESPN injury context.' : 'No published Anytime TD prices yet.'));
   }
   root.append(item);
  }
@@ -404,7 +457,7 @@ function renderWeeklyTd(pricedGames) {
 
 function renderAnytimeTd() {
  const picker = $('td-game');
- const games = anytimeTdMatchups(currentGames, anytimeTdGames(tdSnapshot || {}));
+ const games = anytimeTdMatchups(currentGames, anytimeTdGames(tdSnapshot || {}), Date.now(), tdContext);
  if (weeklyTdPage) renderWeeklyTd(games);
  picker.replaceChildren(new Option(games.length ? 'Select a game' : tdScheduleReady && tdSnapshot ? 'No upcoming games' : 'Loading games…', ''));
  for (const game of games) picker.add(new Option(game.event + ' · ' + fmtDate(game.start) + (game.leaders.length ? '' : ' · No TD prices'), game.key));
@@ -428,9 +481,10 @@ function renderAnytimeTd() {
   : tdSnapshot.coverage_note === 'credit_limit' ? 'The odds provider is out of monthly credits. You can enter FanDuel prices in the Parlay Builder.'
   : tdSnapshot.coverage_note === 'credit_budget' ? 'No prices for this game in the current snapshot. The feed limits requests to stay within its monthly credits.'
   : tdSnapshot.status === 'fetch_failed' ? 'The FanDuel feed could not load prices. You can enter odds in the Parlay Builder.'
+  : game?.quote ? 'No eligible scorers after applying ESPN injury context.'
   : 'No fresh FanDuel anytime TD prices were published for this game.';
  $('td-status').textContent = game
-  ? game.leaders.length ? 'Showing ' + game.leaders.length + ' ranked ' + (game.leaders.length === 1 ? 'scorer.' : 'scorers.') + (game.leaders.some(row => row.provider === 'PropLine') ? ' FanDuel prices via PropLine.' : '') : priceStatus
+  ? game.leaders.length ? 'Showing ' + game.leaders.length + ' ranked ' + (game.leaders.length === 1 ? 'scorer.' : 'scorers.') + (game.leaders.some(row => row.adjusted) ? ' Includes ESPN context.' : ' Sportsbook baseline.') + (Number.isInteger(game.temperature) ? ' ESPN forecast: ' + game.temperature + '°F.' : '') + (game.leaders.some(row => row.provider === 'PropLine') ? ' FanDuel prices via PropLine.' : '') : priceStatus
   : games.length ? 'Choose a game to check its Anytime TD prices.'
   : !tdScheduleReady || !tdSnapshot ? 'Loading the ESPN schedule and FanDuel prices…'
   : 'No upcoming games are available in the published feeds.';
@@ -468,6 +522,10 @@ reward('more').addEventListener('click', () => {rewardShown += 8; renderRewards(
 renderRewards();
 
 $('refresh').addEventListener('click',loadGames);loadGames();loadOdds();if (!weeklyTdPage) loadResearch();
+fetch('./data/td_context.json', {cache:'no-store'})
+ .then(response => response.ok ? response.json() : {})
+ .then(context => {tdContext = context ?? {}; renderAnytimeTd();})
+ .catch(() => {});
 if (weeklyTdPage) fetch('./data/game_box_scores.json', {cache:'no-store'})
  .then(response => response.ok ? response.json() : {})
  .then(data => { weeklyTdResults = data.games || {}; })

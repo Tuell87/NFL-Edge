@@ -27,6 +27,25 @@ class OddsCollectorTests(unittest.TestCase):
         self.assertEqual(rows[0]["odds"], 135)
         self.assertEqual(rows[0]["event"], "Away @ Home")
 
+    def test_td_consensus_uses_fresh_distinct_books_and_keeps_fanduel_price(self):
+        now = datetime(2026, 11, 22, 19, tzinfo=timezone.utc)
+
+        def book(key, price, updated):
+            return {"key": key, "markets": [{"key": mod.TD_MARKET, "last_update": updated,
+                    "outcomes": [{"name": "Yes", "description": "Player A", "price": price}]}]}
+
+        board = {"bookmakers": [
+            book("fanduel", 100, now.isoformat()),
+            book("draftkings", -300, now.isoformat()),
+            book("betmgm", 900, "2026-11-21T18:00:00Z"),
+            book("caesars", -200, now.isoformat()),
+            book("caesars", -400, now.isoformat()),
+        ]}
+        rows = mod.normalize([{}], [board], now)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["odds"], 100)
+        self.assertEqual(rows[0]["td_consensus"], {"chance": 0.625, "books": 2})
+
     def test_uses_market_timestamp_and_preserves_unknown_freshness(self):
         events = [{"home_team": "Home", "away_team": "Away"}]
         boards = [{"bookmakers": [{
@@ -132,7 +151,7 @@ class OddsCollectorTests(unittest.TestCase):
         self.assertEqual(result["coverage_note"], "credit_budget")
 
 
-    def test_backup_publishes_only_top_three_fresh_fanduel_touchdown_prices(self):
+    def test_backup_publishes_fresh_fanduel_touchdown_candidates(self):
         now = datetime(2026, 11, 29, 17, tzinfo=timezone.utc)
         fresh = now.isoformat()
         board = {
@@ -158,10 +177,10 @@ class OddsCollectorTests(unittest.TestCase):
         late = {**board, "id": "2", "commence_time": "2026-12-01T01:15:00Z"}
         week = [("away @ home", datetime(2026, 12, 1, 1, 15, tzinfo=timezone.utc))]
         weekly = mod.propline_td_rows([board, late], [], now, week)
-        self.assertEqual(len(weekly), 3)
+        self.assertEqual(len(weekly), 4)
         self.assertTrue(all(row["commence_time"] == "2026-12-01T01:15:00+00:00" for row in weekly))
         self.assertEqual(mod.propline_td_rows([board], [], now, []), [])
-        self.assertEqual([row["player"] for row in rows], ["First", "Second", "Third"])
+        self.assertEqual([row["player"] for row in rows], ["First", "Second", "Third", "Fourth"])
         self.assertTrue(all(row["provider"] == "PropLine" and row["side"] == "Yes" for row in rows))
         self.assertEqual(mod.propline_td_rows([board], [rows[0]], now), [])
 
