@@ -186,7 +186,7 @@ def collect(key, now, *, lab_boards=None):
     game_markets = []
     # A single league-wide call covers the main board at three market credits.
     # Leave room for one TD request if at least one game is near kickoff.
-    if budget >= len(GAME_MARKETS) + bool(events):
+    if lab_boards is None and budget >= len(GAME_MARKETS) + bool(events):
         budget -= len(GAME_MARKETS)
         try:
             board = request("/odds", key, bookmakers="fanduel",

@@ -46,6 +46,22 @@ def quotes(boards, now):
     return grouped
 
 
+def published_snapshot(feed):
+    """Adapt the existing FanDuel feed when no multi-book capture is supplied."""
+    boards = []
+    for row in feed.get("markets", []):
+        away, separator, home = row.get("event", "").partition(" @ ")
+        if not separator or not away or not home:
+            continue
+        market = {"key": row.get("market"), "last_update": row.get("bookmaker_updated"),
+                  "outcomes": [{"name": row.get("side"), "description": row.get("player"),
+                                "point": row.get("line"), "price": row.get("odds")}]}
+        boards.append({"commence_time": row.get("commence_time"), "away_team": away,
+                       "home_team": home, "bookmakers": [{"key": "fanduel", "markets": [market]}]})
+    return {"status": feed.get("status"), "source": "published FanDuel snapshot",
+            "checked_at": feed.get("updated_at"), "boards": boards}
+
+
 def compare(books, kind, probability):
     yes, no = SIDES[kind]
     offers, fair, implied = [], [], []

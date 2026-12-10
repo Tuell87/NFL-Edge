@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 from build_td_context import recent_games, player_context
 from evaluate_probabilities import estimate, parse_yards, THRESHOLDS, MIN_PRIOR
 from fetch_odds import timestamp
-from lab_markets import compare, name_key, quotes
+from lab_markets import compare, name_key, published_snapshot, quotes
 from observations import unique_rows
 
 MARKETS = {"receiving": "player_reception_yds", "rushing": "player_rush_yds"}
@@ -40,6 +40,7 @@ def build(history, schedule, roster, odds, now, td_context=None):
     for name, feed in feeds.items():
         report["sources"][name] = {"status": feed.get("status", "unavailable"),
                                    "checked_at": feed.get("checked_at"), "usable": bool(usable(feed, now))}
+    report["sources"]["odds"]["provider"] = odds.get("source")
     report["sources"]["odds"]["coverage"] = {k: odds[k] for k in (
         "events_checked", "events_failed", "coverage_note") if k in odds}
     if not all(usable(feed, now) for feed in (history, schedule, roster)):
@@ -123,6 +124,8 @@ def main():
     parser.add_argument("output", type=Path, help="New shadow report filename")
     args = parser.parse_args()
     feeds = [read_feed(args.directory, name) for name in ("history", "games", "rosters", "lab_odds")]
+    if not feeds[-1]:
+        feeds[-1] = published_snapshot(read_feed(args.directory, "odds"))
     context = read_feed(args.directory, "td_context")
     report = build(*feeds, datetime.now(timezone.utc), td_context=context)
     # Exclusive publication prevents re-running over previously issued forecasts.

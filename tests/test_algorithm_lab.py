@@ -5,6 +5,8 @@ import unittest
 from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path("scripts").resolve()), *sys.path]):
+    from lab_markets import published_snapshot
+    from lab_opportunities import summarize
     from lab_news import digest
     from score_shadow import score
     from algorithm_lab import build
@@ -106,3 +108,23 @@ class AlgorithmLabTests(unittest.TestCase):
         rows = digest(feed, NOW)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["review_status"], "unconfirmed_wording")
+
+    def test_published_prices_preserve_one_sided_quotes(self):
+        row = {"event": "A @ B", "commence_time": START, "market": "player_anytime_td",
+               "bookmaker_updated": CHECKED, "player": "Player One", "odds": 150, "side": "Yes"}
+        feed = published_snapshot({"status": "ok", "updated_at": CHECKED, "markets": [row]})
+        td = next(r for r in build(*inputs()[:3], feed, NOW)["forecasts"] if r["line"] is None)
+        self.assertEqual(td["offers"][0]["odds"], 150)
+        self.assertIsNone(td["consensus_fair"])
+
+    def test_opportunities_are_week_bounded_and_id_scoped(self):
+        play = {"season": "2025", "week": "1", "season_type": "REG", "game_id": "g", "play_id": "1",
+                "play_type": "pass", "qb_kneel": "0", "qb_spike": "0", "posteam": "A", "defteam": "B",
+                "home_team": "A", "away_team": "B", "home_coach": "Coach", "receiver_player_id": "gsis",
+                "yardline_100": "20"}
+        snap = {"season": "2025", "week": "1", "game_id": "g", "game_type": "REG", "team": "A",
+                "pfr_player_id": "pfr", "offense_snaps": "5"}
+        result = summarize([play, play, {**play, "week": "3", "play_id": "2"}],
+                           [snap, {**snap, "offense_snaps": "6"}], 2025, 2)
+        self.assertEqual(result["red_zone_opportunities"][0]["targets"], 1)
+        self.assertEqual(result["coverage"], {"eligible_plays": 1, "snap_player_games": 0})

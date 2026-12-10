@@ -13,16 +13,21 @@ jobs:
       - name: Read published ESPN-derived snapshots
         run: |
           mkdir data
-          for feed in games history rosters td_context; do
+          for feed in games history rosters td_context odds research_status; do
             curl --fail --silent --show-error --retry 2 --max-time 60 \
               "https://tuell87.github.io/NFL-Edge/data/${feed}.json" -o "data/${feed}.json"
           done
       - name: Freeze independent and baseline forecasts
         run: python3 scripts/algorithm_lab.py data shadow.json
+      - name: Collect review-only NFL headlines
+        run: python3 scripts/lab_news.py news.json
       - uses: actions/upload-artifact@v4
         with:
           name: shadow-${{ github.sha }}-${{ github.run_attempt }}
-          path: shadow.json
+          path: |
+            shadow.json
+            news.json
+            data/research_status.json
           retention-days: 90
       - name: Report sample coverage
         run: |
@@ -30,5 +35,9 @@ jobs:
           import json
           report = json.load(open("shadow.json"))
           print(report["sources"])
-          print("Forecasts:", len(report["forecasts"]))
+          rows = report["forecasts"]
+          sha = json.load(open("data/research_status.json"))["release_sha"]
+          priced = sum(bool(row["offers"]) for row in rows)
+          news = json.load(open("news.json"))
+          print(f"::notice::Published SHA {sha}. Forecasts {len(rows)}, priced {priced}. News {news['status']} ({len(news['items'])} headlines).")
           PY
