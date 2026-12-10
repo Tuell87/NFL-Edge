@@ -7,7 +7,8 @@ from unittest.mock import patch
 with patch.object(sys, "path", [str(Path("scripts").resolve()), *sys.path]):
     from lab_markets import published_snapshot
     from lab_opportunities import summarize
-    from lab_news import digest
+    from lab_news import digest, official_posts
+    from lab_roster_changes import changes
     from score_shadow import score
     from algorithm_lab import build
     from evaluate_lab import evaluate
@@ -128,3 +129,23 @@ class AlgorithmLabTests(unittest.TestCase):
                            [snap, {**snap, "offense_snaps": "6"}], 2025, 2)
         self.assertEqual(result["red_zone_opportunities"][0]["targets"], 1)
         self.assertEqual(result["coverage"], {"eligible_plays": 1, "snap_player_games": 0})
+
+    def test_roster_changes_skip_missing_teams(self):
+        before = inputs()[2]
+        after = {**before, "checked_at": START, "teams": [{"team": "A", "status": "listed",
+                 "athletes": [{"player_id": "99"}]}, {"team": "B", "status": "fetch_failed"}]}
+        result = changes(before, after)
+        self.assertEqual(result["covered_teams"], ["A"])
+        self.assertEqual(result["changes"][0]["removed_from"], ["A"])
+
+    def test_social_source_requires_original_domain_authenticated_post(self):
+        post = {"author": {"handle": "nfl.com", "did": "did:plc:abc"},
+                "uri": "at://did:plc:abc/app.bsky.feed.post/example", "indexedAt": CHECKED,
+                "record": {"$type": "app.bsky.feed.post", "text": "Roster update", "createdAt": CHECKED}}
+        rows = official_posts({"feed": [{"post": post}, {"post": post}, {"post": post, "reason": "repost"}]},
+                              "nfl.com", NOW)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["provenance_score"], 3)
+        self.assertFalse(official_posts({"feed": [{"post": post}]}, "other.nfl.com", NOW))
+        with self.assertRaises(ValueError):
+            official_posts({}, "nfl.com.example.org", NOW)
