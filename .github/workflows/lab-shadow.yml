@@ -39,5 +39,5 @@ jobs:
           sha = json.load(open("data/research_status.json"))["release_sha"]
           priced = sum(bool(row["offers"]) for row in rows)
           news = json.load(open("news.json"))
-          print(f"::notice::Published SHA {sha}. Forecasts {len(rows)}, priced {priced}. News {news['status']} ({len(news['items'])} headlines).")
+          print(f"::notice::Published SHA {sha}. Forecasts {len(rows)}, priced {priced}. News {news['status']} ({len(news['items'])} headlines, failure={news.get('failure')}).")
           PY

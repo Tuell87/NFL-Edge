@@ -5,6 +5,8 @@ from email.utils import parsedate_to_datetime
 import json
 from pathlib import Path
 import re
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from fetch_odds import timestamp
@@ -71,8 +73,19 @@ def official_posts(payload, handle, now):
 
 
 def fetch_limited(url):
-    with urlopen(Request(url, headers={"User-Agent": "NFL-Edge/Algorithm-Lab"}), timeout=15) as response:
-        payload = response.read(1_000_001)
+    request = Request(url, headers={"User-Agent": "NFL-Edge/Algorithm-Lab"})
+    for attempt in range(2):
+        try:
+            with urlopen(request, timeout=15) as response:
+                payload = response.read(1_000_001)
+            break
+        except HTTPError as error:
+            if attempt or error.code not in (502, 503, 504) or error.headers.get("Retry-After"):
+                raise
+        except OSError:
+            if attempt:
+                raise
+        sleep(1)
     if len(payload) > 1_000_000:
         raise ValueError("Feed exceeds size limit")
     return payload
@@ -87,11 +100,13 @@ def main():
         parser.error("Expected an nfl.com domain handle")
     now = datetime.now(timezone.utc)
     rows = []
+    failure = None
     try:
         rows = digest(fetch_limited(FEED), now)
         status = "ok" if rows else "no_recent_reports"
-    except (OSError, ValueError, ET.ParseError):
+    except (OSError, ValueError, ET.ParseError) as error:
         status = "unavailable"
+        failure = f"http_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
     social_status = "not_configured"
     if args.league_handle:
         try:
@@ -104,7 +119,7 @@ def main():
             social_status = "unavailable"
     with args.output.open("x") as handle:
         json.dump({"status": status, "checked_at": now.isoformat(), "source_url": FEED,
-                   "social_status": social_status, "league_handle": args.league_handle, "items": rows}, handle)
+                   "failure": failure, "social_status": social_status, "league_handle": args.league_handle, "items": rows}, handle)
 
 
 if __name__ == "__main__":
