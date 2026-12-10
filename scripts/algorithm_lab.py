@@ -44,8 +44,10 @@ def build(history, schedule, roster, odds, now, td_context=None):
         "events_checked", "events_failed", "coverage_note") if k in odds}
     if not all(usable(feed, now) for feed in (history, schedule, roster)):
         return report
-    samples = yard_samples(history["rows"], now)
-    recent, defense = recent_games(history, now)
+    scheduled_ids = {str(game["id"]) for game in schedule["games"] if game.get("state") == "pre"}
+    rows = [row for row in history["rows"] if str(row.get("event_id")) not in scheduled_ids]
+    samples = yard_samples(rows, now)
+    recent, defense = recent_games({"rows": rows}, now)
     offers = quotes(odds.get("boards", []), now) if usable(odds, now) else {}
     lines = defaultdict(set)
     for (*identity, line) in offers:

@@ -28,7 +28,7 @@ def market_board():
 
 def inputs():
     feed = {"status": "ok", "checked_at": CHECKED}
-    history = [{ "event_id": str(day), "game_date": f"2026-12-{day:02}T12:00:00Z",
+    history = [{ "event_id": "past-" + str(day), "game_date": f"2026-12-{day:02}T12:00:00Z",
                  "player_id": "42", "game": "A at B", "team": "A", "category": "rushing",
                  "stats": {"TD": 1, "CAR": 7, "YDS": 51}} for day in range(1, 7)]
     return [{**feed, "rows": history},
