@@ -22,7 +22,7 @@ def metrics(pairs):
             "calibration_bins": calibration_bins({("all", None): pairs})}
 
 
-def evaluate(rows, season):
+def replay(rows, season):
     observations = defaultdict(set)
     for row in rows:
         if (row["season"] != str(season) or row["season_type"] != "REG" or
@@ -49,7 +49,29 @@ def evaluate(rows, season):
                 scores[market, line, "existing"].append((estimate(past, line), y))
                 scores[market, line, "v2"].append((estimate(past[-8:], line), y))
         past.append(actual)
-    return {"season": season, "holdout_weeks": [13, 18], "status": "ok" if scores else "insufficient_data",
+    return scores
+
+
+def evaluate(rows, season, calibration_rows=None):
+    scores = replay(rows, season)
+    if calibration_rows is not None:
+        # Fit only on prior-season walk-forward predictions. No held-out labels
+        # enter the bin rates. Small bins shrink toward the individual estimate.
+        reference = replay(calibration_rows, season - 1)
+        if not reference:
+            raise ValueError("Prior-season calibration sample is empty")
+        for key, pairs in list(scores.items()):
+            bins = defaultdict(list)
+            for p, y in reference.get(key, []):
+                bins[min(int(p * 5), 4)].append(y)
+            counts = {bucket: (sum(labels), len(labels)) for bucket, labels in bins.items()}
+            calibrated = []
+            for p, y in pairs:
+                hits, n = counts.get(min(int(p * 5), 4), (0, 0))
+                calibrated.append(((hits + 20 * p) / (n + 20), y))
+            market, line, model = key
+            scores[market, line, model + "_calibrated"] = calibrated
+    return {"season": season, "calibration_season": season - 1 if calibration_rows is not None else None, "holdout_weeks": [13, 18], "status": "ok" if scores else "insufficient_data",
             "metrics": [{"market": market, "line": line, "engine": engine, **metrics(pairs)}
                         for (market, line, engine), pairs in sorted(scores.items())]}
 
@@ -58,9 +80,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("season", type=int)
+    parser.add_argument("--previous-season-csv", type=Path, help="Fit optional calibration on season minus one")
     args = parser.parse_args()
+    previous = None
+    if args.previous_season_csv:
+        with args.previous_season_csv.open(newline="") as handle:
+            previous = list(csv.DictReader(handle))
     with args.csv.open(newline="") as handle:
-        result = evaluate(csv.DictReader(handle), args.season)
+        result = evaluate(csv.DictReader(handle), args.season, previous)
+    if args.previous_season_csv:
+        result["calibration_input_sha256"] = hashlib.sha256(args.previous_season_csv.read_bytes()).hexdigest()
     result["input_sha256"] = hashlib.sha256(args.csv.read_bytes()).hexdigest()
     print(json.dumps(result, allow_nan=False, indent=2))
 

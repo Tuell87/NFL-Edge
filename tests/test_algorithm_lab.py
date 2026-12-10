@@ -149,3 +149,15 @@ class AlgorithmLabTests(unittest.TestCase):
         self.assertFalse(official_posts({"feed": [{"post": post}]}, "other.nfl.com", NOW))
         with self.assertRaises(ValueError):
             official_posts({}, "nfl.com.example.org", NOW)
+
+    def test_calibration_uses_only_earlier_season_and_preserves_pairing(self):
+        rows = [{"season": "2025", "season_type": "REG", "position": "RB", "week": w,
+                 "game_id": str(w), "player_id": "42", "rushing_yards": 0,
+                 "receiving_yards": ""} for w in range(1, 14)]
+        with self.assertRaises(ValueError):
+            evaluate(rows, 2025, rows)
+        result = evaluate(rows, 2025, [{**r, "season": "2024"} for r in rows])
+        self.assertEqual(result["calibration_season"], 2024)
+        models = {m["engine"]: m for m in result["metrics"] if m["line"] == 49.5}
+        self.assertAlmostEqual(models["v2_calibrated"]["brier"], (20 * (2/12) / 21)**2)
+        self.assertEqual(models["existing"]["observations"], models["v2_calibrated"]["observations"])
