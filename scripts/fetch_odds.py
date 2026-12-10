@@ -173,7 +173,7 @@ def credit_budget(remaining, used, now):
     return max(0, min(remaining - CREDIT_RESERVE, allowance - used))
 
 
-def collect(key, now):
+def collect(key, now, *, lab_boards=None):
     quota = {}
     listing = request("/events", key, quota=quota)
     if not isinstance(listing, list):
@@ -186,7 +186,7 @@ def collect(key, now):
     game_markets = []
     # A single league-wide call covers the main board at three market credits.
     # Leave room for one TD request if at least one game is near kickoff.
-    if budget >= len(GAME_MARKETS) + bool(events):
+    if lab_boards is None and budget >= len(GAME_MARKETS) + bool(events):
         budget -= len(GAME_MARKETS)
         try:
             board = request("/odds", key, bookmakers="fanduel",
@@ -203,9 +203,13 @@ def collect(key, now):
         checked += 1
         try:
             board = request(f"/events/{event['id']}/odds", key, regions="us",
-                            bookmakers=TD_BOOKMAKERS, markets=markets_for_game, oddsFormat="american")
+                            bookmakers=(TD_BOOKMAKERS if lab_boards is None else
+                                        "fanduel,draftkings,betmgm,williamhill_us,betrivers"),
+                            markets=markets_for_game, oddsFormat="american")
             if not isinstance(board, dict) or board.get("id") != event["id"]:
                 raise ValueError("Odds board does not match the requested event")
+            if lab_boards is not None:
+                lab_boards.append(board)
             markets.extend(normalize([event], [board], now))
         except (OSError, ValueError, TypeError, AttributeError) as error:
             report_odds_error('game odds', error)
