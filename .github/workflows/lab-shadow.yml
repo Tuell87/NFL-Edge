@@ -1,0 +1,34 @@
+name: Algorithm Lab shadow sample
+on:
+  push:
+    branches: [feature/algorithm-lab-v2]
+permissions:
+  contents: read
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read published ESPN-derived snapshots
+        run: |
+          mkdir data
+          for feed in games history rosters td_context; do
+            curl --fail --silent --show-error --retry 2 --max-time 60 \
+              "https://tuell87.github.io/NFL-Edge/data/${feed}.json" -o "data/${feed}.json"
+          done
+      - name: Freeze independent and baseline forecasts
+        run: python3 scripts/algorithm_lab.py data shadow.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shadow-${{ github.sha }}-${{ github.run_attempt }}
+          path: shadow.json
+          retention-days: 90
+      - name: Report sample coverage
+        run: |
+          python3 - <<'PY'
+          import json
+          report = json.load(open("shadow.json"))
+          print(report["sources"])
+          print("Forecasts:", len(report["forecasts"]))
+          PY
