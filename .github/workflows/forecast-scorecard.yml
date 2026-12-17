@@ -1,0 +1,83 @@
+name: Forecast Scorecard (research only)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Capture pregame forecasts or settle an earlier capture
+        type: choice
+        options: [capture, settle]
+        required: true
+      cohort:
+        description: Capture window (minutes before kickoff)
+        type: choice
+        options: ['90', '30']
+        default: '90'
+      capture_run_id:
+        description: Earlier successful capture run ID (settle only)
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scorecard:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read published release snapshots
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p scorecard-input
+          base=https://tuell87.github.io/NFL-Edge/data
+          fetch() { curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 50000000 "$base/$1.json" -o "$2"; }
+          fetch release_manifest scorecard-input/release_manifest.json
+          fetch research_status scorecard-input/research_status.json
+          for feed in games history; do fetch "$feed" "scorecard-input/$feed.json"; done
+          if [[ "$MODE" == capture ]]; then
+            for feed in rosters odds; do fetch "$feed" "scorecard-input/$feed.json"; done
+          fi
+          fetch release_manifest scorecard-input/end_manifest.json
+      - name: Verify capture run provenance
+        if: inputs.mode == 'settle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTURE_RUN: ${{ inputs.capture_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CAPTURE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CAPTURE_RUN" --jq '.head_branch == "main" and .event == "workflow_dispatch" and .path == ".github/workflows/forecast-scorecard.yml" and .conclusion == "success"' | grep -qx true
+      - uses: actions/download-artifact@v4
+        if: inputs.mode == 'settle'
+        with:
+          name: scorecard-capture
+          run-id: ${{ inputs.capture_run_id }}
+          github-token: ${{ github.token }}
+          path: frozen
+      - name: Freeze or settle
+        env:
+          MODE: ${{ inputs.mode }}
+          COHORT: ${{ inputs.cohort }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == capture ]]; then
+            python3 scripts/forecast_scorecard.py capture scorecard-input forecast.json --cohort "$COHORT"
+          else
+            python3 scripts/forecast_scorecard.py settle frozen/forecast.json scorecard-input scorecard.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'capture'
+        with:
+          name: scorecard-capture
+          path: forecast.json
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'settle'
+        with:
+          name: scorecard-results
+          path: scorecard.json
+          if-no-files-found: error
+          retention-days: 90

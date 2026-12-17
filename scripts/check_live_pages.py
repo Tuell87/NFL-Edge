@@ -5,7 +5,9 @@ Do not equate passing repository CI with a successful live deployment.
 Validate actual HTTP responses, JSON structure and fail-closed recommendation
 flags. No odds API secrets are used.
 """
+import hashlib
 import json
+from pathlib import Path
 import os
 import sys
 import time
@@ -14,7 +16,7 @@ from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 DEFAULT_BASE = "https://tuell87.github.io/NFL-Edge/"
-PAGES = ("", "game.html", "workbench.html", "odds.html", "matchups.html", "market-audit.html", "dashboard.html", "opponent-holdout.html", "opponent-evaluation.html", "opponent-rolling.html", "opponent-seasons.html",
+PAGES = ("", "game.html", "workbench.html", "scorecard.html", "odds.html", "matchups.html", "market-audit.html", "dashboard.html", "opponent-holdout.html", "opponent-evaluation.html", "opponent-rolling.html", "opponent-seasons.html",
          "feed-integrity.html", "roster-quality.html")
 DATA = {
     "data/game_box_scores.json": ("games", "games_checked", "checked_at"),
@@ -81,11 +83,30 @@ def check(base=DEFAULT_BASE, get=fetch, expected_sha=None):
     return errors
 
 
+def verify_release_bytes(base, manifest_bytes, get=fetch):
+    """Compare exact bytes against the trusted local staging manifest, not a live manifest."""
+    manifest = json.loads(manifest_bytes)
+    prefix = base.rstrip("/") + "/"
+    errors = []
+    for path, digest in {"data/release_manifest.json": hashlib.sha256(manifest_bytes).hexdigest(),
+                         **manifest["files"], "": manifest["files"]["index.html"]}.items():
+        try:
+            content, _ = get(urljoin(prefix, path))
+            if hashlib.sha256(content).hexdigest() != digest:
+                errors.append(f"{path or 'index.html'}: release bytes mismatch")
+        except (OSError, HTTPError, URLError, TimeoutError, ValueError):
+            errors.append(f"{path or 'index.html'}: release response unavailable")
+    return errors
+
+
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_BASE
+    manifest = Path(sys.argv[2]).read_bytes() if len(sys.argv) > 2 else None
     attempts = 8
     for attempt in range(1, attempts + 1):
         errors = check(base, expected_sha=os.environ.get("GITHUB_SHA"))
+        if not errors and manifest is not None:
+            errors = verify_release_bytes(base, manifest)
         if not errors:
             print("PASS: live Pages HTML, data contracts and recommendation safety verified")
             return

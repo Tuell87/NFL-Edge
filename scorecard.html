@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forecast Scorecard · NFL Edge</title>
+<style>
+body{background:#0b1220;color:#edf4ff;font:1rem/1.55 system-ui,sans-serif;margin:auto;padding:1.25rem;max-width:48rem}
+a{color:#9ed1ff} textarea{box-sizing:border-box;width:100%;min-height:8rem;color:inherit;background:#16233b;border:1px solid #8e9db7;padding:.6rem}button{margin:.5rem 0;padding:.55rem .85rem}dt{font-weight:bold}dd{margin:0 0 .65rem}
+</style>
+</head>
+<body>
+<nav aria-label="Breadcrumb"><a href="./">NFL Edge</a> / Forecast Scorecard</nav>
+<main>
+<h1>Forecast Scorecard</h1>
+<p>Research only. A graded forecast is not necessarily a priced forecast. Missing stats never count as zero.</p>
+<p>No settled result is published here automatically. View the <a href="https://github.com/Tuell87/NFL-Edge/actions/workflows/forecast-scorecard.yml">manual workflow</a> for archived results. If you have its public aggregate <code>scorecard.json</code>, paste it below to view it locally. Nothing is uploaded or saved.</p>
+<label for="result-input">Aggregate scorecard JSON</label>
+<textarea id="result-input" spellcheck="false" autocomplete="off"></textarea>
+<button type="button" id="show-result">Show result</button>
+<p id="status" role="status">No result selected.</p>
+<dl id="counts"></dl><ul id="reasons"></ul>
+</main>
+<script>
+const labels = Object.freeze({
+ issued:"Issued forecasts", priced:"Exact prices captured", exact_matched:"Matched final stats",
+ priced_exact_matched:"Priced and matched", settled:"Graded forecasts", priced_settled:"Priced and graded"
+});
+const knownReasons = Object.freeze({
+ unsupported_market:"Unsupported market", not_prekickoff:"Not issued before kickoff",
+ unsupported_line:"Unsupported line", invalid_quote_time:"Invalid quote time",
+ final_unverified:"Final game status unverified", kickoff_changed:"Kickoff changed",
+ settlement_snapshot_too_early:"Settlement snapshot too early", target_stat_absent:"Target stat absent",
+ participation_unverified:"Participation unverified", conflicting_stat:"Conflicting stat",
+ invalid_stat:"Invalid stat", invalid_probability:"Invalid forecast probability"
+});
+function validCount(n){return Number.isSafeInteger(n) && n >= 0;}
+function parseScorecard(raw) {
+ if(raw.length > 200000) throw Error("Result too large.");
+ const o=JSON.parse(raw), c=o?.counts;
+ if(o?.schema!==1 || o.research_only!==true || !Number.isFinite(Date.parse(o.issued_at))
+    || !Object.keys(labels).every(k=>validCount(c?.[k]))
+    || c.priced>c.issued || c.exact_matched>c.issued || c.priced_exact_matched>Math.min(c.priced,c.exact_matched)
+    || c.settled>c.exact_matched || c.priced_settled>Math.min(c.settled,c.priced_exact_matched)
+    || !o.unsettled_reasons || Object.entries(o.unsettled_reasons).some(([k,n])=>!Object.hasOwn(knownReasons,k)||!validCount(n))
+    || Object.values(o.unsettled_reasons).reduce((a,b)=>a+b,0)!==c.issued-c.settled) throw Error("Invalid aggregate scorecard.");
+ return o;
+}
+function append(parent,tag,value){const el=document.createElement(tag);el.textContent=value;parent.append(el);}
+document.getElementById("show-result").addEventListener("click",()=>{
+ const status=document.getElementById("status"), list=document.getElementById("counts"), reasons=document.getElementById("reasons");
+ list.replaceChildren(); reasons.replaceChildren();
+ try {
+  const report=parseScorecard(document.getElementById("result-input").value);
+  status.textContent="Frozen "+new Date(report.issued_at).toISOString()+". Research-only record.";
+  for(const [k,label] of Object.entries(labels)){append(list,"dt",label);append(list,"dd",report.counts[k]);}
+  for(const [k,n] of Object.entries(report.unsettled_reasons))append(reasons,"li",knownReasons[k]+": "+n);
+ } catch(error) {status.textContent="Could not read a valid aggregate scorecard.";}
+});
+</script>
+</body>
+</html>

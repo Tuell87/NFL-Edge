@@ -55,16 +55,28 @@ def build(history, games, rosters, matchups, now):
         errors.append("history_game_count_less_than_distinct_events")
     scoreboard_ids = {str(g.get("id")) for g in scheduled
                       if isinstance(g, dict) and g.get("id")}
+    scheduled_by_id = {str(g["id"]): g for g in scheduled if isinstance(g, dict) and g.get("id")}
     unmatched_upcoming = 0
     malformed_matchups = 0
     for row in upcoming:
         if not isinstance(row, dict):
             malformed_matchups += 1
             continue
+        game = scheduled_by_id.get(str(row.get("event_id") or ""))
+        if not game:
+            unmatched_upcoming += 1
+        else:
+            sides = {side.get("name") for side in (game.get("home") or {}, game.get("away") or {})}
+            if (sides != {row.get("team"), row.get("opponent")} or
+                    timestamp(game.get("start")) != timestamp(row.get("game_start")) or
+                    game.get("state") != "pre"):
+                unmatched_upcoming += 1
         if not row.get("player_id") or not row.get("game_start"):
             malformed_matchups += 1
         if row.get("prediction_ready") is not False:
             errors.append("unverified_matchup_prediction_enabled")
+    if unmatched_upcoming:
+        warnings.append("upcoming_matchup_schedule_identity_mismatch")
     if malformed_matchups:
         warnings.append("matchup_rows_missing_identity_or_start")
     roster_count = sum(1 for t in teams if isinstance(t, dict) and t.get("status") == "listed")
@@ -96,6 +108,7 @@ def build(history, games, rosters, matchups, now):
         "scheduled_game_ids": len(scoreboard_ids),
         "upcoming_matchup_rows": len(upcoming),
         "malformed_matchup_rows": malformed_matchups,
+        "unmatched_upcoming_matchup_rows": unmatched_upcoming,
         "roster_teams_with_listings": roster_count,
         "warnings": sorted(set(warnings)),
         "errors": sorted(set(errors)),

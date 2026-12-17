@@ -113,6 +113,8 @@ def normalize(events, boards, now=None):
                         "odds": int(price),
                         # The event-odds endpoint reports freshness per market.
                         "bookmaker_updated": market.get("last_update"),
+                        "provider": "The Odds API", "bookmaker": "fanduel", "quote_timestamp_kind": "market_updated",
+                        "provider_event_id": event.get("id"),
                     })
     return results
 
@@ -144,7 +146,9 @@ def game_market_rows(boards, now):
                         continue
                     rows.append({"event": f"{away} @ {home}", "commence_time": start.isoformat(),
                                  "market": key, "player": "", "side": side, "line": line if key != "h2h" else None,
-                                 "odds": price, "bookmaker_updated": updated})
+                                 "odds": price, "bookmaker_updated": updated, "provider": "The Odds API",
+                                 "bookmaker": "fanduel", "provider_event_id": event.get("id"),
+                                 "quote_timestamp_kind": "market_updated" if market.get("last_update") else "bookmaker_updated"})
     return rows
 
 
@@ -173,12 +177,17 @@ def credit_budget(remaining, used, now):
     return max(0, min(remaining - CREDIT_RESERVE, allowance - used))
 
 
-def collect(key, now):
+def collect(key, now, trace=None):
+    trace = {} if trace is None else trace
     quota = {}
     listing = request("/events", key, quota=quota)
     if not isinstance(listing, list):
         raise ValueError("Invalid odds event listing")
     events = upcoming_events(listing, now)
+    trace["listing"] = upcoming_events(listing, now, lookahead=timedelta(days=8), limit=None)
+    trace["eligible"] = {event["id"] for event in events}
+    trace["attempts"] = {}
+    trace["main"] = "credit_limited"
     markets = []
     failed = 0
     checked = 0
@@ -192,21 +201,27 @@ def collect(key, now):
             board = request("/odds", key, bookmakers="fanduel",
                             markets=",".join(GAME_MARKETS), oddsFormat="american")
             game_markets = game_market_rows(board, now)
+            trace["main"] = "no_quotes"
         except (OSError, ValueError, TypeError, AttributeError) as error:
+            trace["main"] = "failed"
             report_odds_error("main game markets", error)
     selected = events[:budget]
     extras = budget - len(selected)
+    trace["selected"] = {event["id"] for event in selected}
     for index, event in enumerate(selected):
         markets_for_game = MARKETS if index < FULL_MARKET_EVENTS and extras >= 2 else TD_MARKET
         if markets_for_game == MARKETS:
             extras -= 2
         checked += 1
+        attempts = trace["attempts"][event["id"]] = {m: "market_limited" for m in MARKETS.split(",")}
+        attempts.update({m: "failed" for m in markets_for_game.split(",")})
         try:
             board = request(f"/events/{event['id']}/odds", key, regions="us",
                             bookmakers=TD_BOOKMAKERS, markets=markets_for_game, oddsFormat="american")
             if not isinstance(board, dict) or board.get("id") != event["id"]:
                 raise ValueError("Odds board does not match the requested event")
             markets.extend(normalize([event], [board], now))
+            attempts.update({m: "no_quotes" for m in markets_for_game.split(",")})
         except (OSError, ValueError, TypeError, AttributeError) as error:
             report_odds_error('game odds', error)
             failed += 1
@@ -293,7 +308,9 @@ def propline_td_rows(boards, primary, now, week=None):
                     player = " ".join(player.split())
                     row = {"event": event, "commence_time": start.isoformat(), "market": TD_MARKET,
                            "player": player, "side": "Yes", "line": None, "odds": price,
-                           "bookmaker_updated": updated, "provider": "PropLine"}
+                           "bookmaker_updated": updated, "provider": "PropLine",
+                           "bookmaker": "fanduel", "provider_event_id": board.get("id"),
+                           "quote_timestamp_kind": "provider_last_seen" if outcome.get("last_seen_at") else "market_updated"}
                     key = player.casefold()
                     seen = timestamp(updated)
                     previous = players.get(key)
@@ -312,15 +329,19 @@ def current_week_matchups(path):
         schedule = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    if schedule.get("status") != "ok":
+    if not isinstance(schedule, dict) or schedule.get("status") != "ok" or not isinstance(schedule.get("games"), list):
         return None
     week = []
-    for game in schedule.get("games", []):
-        if game.get("schedule_week") != "current" or game.get("state") != "pre":
+    for game in schedule["games"]:
+        if not isinstance(game, dict) or game.get("schedule_week") != "current" or game.get("state") != "pre":
             continue
         start = timestamp(game.get("start"))
-        away, home = game.get("away", {}).get("name"), game.get("home", {}).get("name")
-        if start is not None and away and home:
+        sides = [game.get(k) for k in ("away", "home")]
+        if not all(isinstance(side, dict) and isinstance(side.get("name"), str)
+                   and side["name"].strip() for side in sides):
+            continue
+        away, home = (side["name"] for side in sides)
+        if start is not None:
             week.append((f"{away.strip()} @ {home.strip()}".casefold(), start))
     return week
 
@@ -332,16 +353,124 @@ def collect_propline(key, primary, now):
         return propline_td_rows(json.load(response), primary, now, current_week_matchups(SCHEDULE))
 
 
+def coverage_ledger(schedule, rows, trace, provider_status, now):
+    """Cover the published upcoming schedule, without inferring unattempted quotes."""
+    result = []
+    def key(event, start):
+        return " ".join(event.casefold().split()), timestamp(start)
+
+    def close(left, right):
+        return left[0] == right[0] and left[1] and right[1] and abs(left[1] - right[1]) <= timedelta(minutes=30)
+
+    listing = [(key(f"{e.get('away_team', '')} @ {e.get('home_team', '')}", e["commence_time"]), e["id"])
+               for e in trace.get("listing", [])]
+    schedule_rows = schedule.get("games") if isinstance(schedule, dict) else None
+    games = []
+    for game in schedule_rows if isinstance(schedule_rows, list) else []:
+        if not isinstance(game, dict):
+            continue
+        start = timestamp(game.get("start"))
+        if not start or start <= now or game.get("state") != "pre":
+            continue
+        sides = [game.get(k) for k in ("away", "home")]
+        if not all(isinstance(side, dict) and isinstance(side.get("name"), str)
+                   and side["name"].strip() for side in sides):
+            continue
+        matchup = f"{sides[0]['name']} @ {sides[1]['name']}"
+        games.append((game, matchup, start, key(matchup, start.isoformat())))
+
+    evidence = [defaultdict(list) for _ in games]
+    ambiguous = [set() for _ in games]
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("event"), str):
+            continue
+        market = row.get("market")
+        if market not in (*GAME_MARKETS, *MARKETS.split(",")):
+            continue
+        if market not in GAME_MARKETS and not (isinstance(row.get("player"), str) and row["player"].strip()):
+            continue
+        if market == TD_MARKET and (str(row.get("side")).strip().casefold() != "yes" or row.get("line") is not None):
+            continue
+        match = key(row["event"], row.get("commence_time"))
+        candidate = [idx for idx, (_, _, _, game_key) in enumerate(games) if close(match, game_key)]
+        source = row.get("provider", "The Odds API"), market
+        if len(candidate) != 1:
+            for idx in candidate:
+                ambiguous[idx].add(source)
+            continue
+        evidence[candidate[0]][source].append(row)
+
+    for idx, (game, matchup, start, game_key) in enumerate(games):
+        ids = {eid for match, eid in listing if close(match, game_key)}
+        eid = next(iter(ids)) if len(ids) == 1 else None
+        counts = defaultdict(int)
+        age_status = {}
+        for source, matched in evidence[idx].items():
+            provider_ids = {r.get("provider_event_id") for r in matched if r.get("provider_event_id")}
+            if len(provider_ids) > 1 or source[0] == "The Odds API" and (
+                    len(ids) > 1 or eid and provider_ids and provider_ids != {eid}):
+                ambiguous[idx].add(source)
+                continue
+            counts[source] = sum(fresh_quote(row.get("bookmaker_updated"), now) for row in matched)
+            if not counts[source]:
+                age_status[source] = ("stale" if any(timestamp(row.get("bookmaker_updated")) is not None
+                                                     for row in matched) else "timestamp_unknown")
+        for provider in ("The Odds API", "PropLine"):
+            for market in (*GAME_MARKETS, *MARKETS.split(",")):
+                count = counts[provider, market]
+                state = provider_status[provider]
+                if (provider, market) in ambiguous[idx] or provider == "The Odds API" and len(ids) > 1:
+                    status, count = "ambiguous_identity", 0
+                elif count:
+                    status = "available"
+                elif (provider, market) in age_status:
+                    status = age_status[provider, market]
+                elif provider == "PropLine":
+                    if market != TD_MARKET:
+                        status = "unsupported_market"
+                    elif counts["The Odds API", TD_MARKET]:
+                        status = "fallback_not_needed"
+                    elif state in ("failed", "not_configured"):
+                        status = state
+                    elif game.get("schedule_week") != "current":
+                        status = "outside_window"
+                    else:
+                        status = "no_quotes"
+                elif state in ("failed", "not_configured"):
+                    status = state
+                elif market in GAME_MARKETS:
+                    status = trace.get("main", "not_attempted") if start <= now + timedelta(days=8) else "outside_window"
+                elif start > now + MAX_LOOKAHEAD:
+                    status = "outside_window"
+                elif not eid:
+                    status = "not_attempted"
+                elif eid not in trace.get("eligible", set()):
+                    status = "event_cap"
+                elif eid not in trace.get("selected", set()):
+                    status = "credit_limited"
+                else:
+                    status = trace.get("attempts", {}).get(eid, {}).get(market, "not_attempted")
+                result.append({"event": matchup, "event_id": str(game.get("id") or ""),
+                               "commence_time": start.isoformat(), "market": market, "provider": provider,
+                               "status": status, "row_count": count})
+    return result
+
+
 def main():
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
     key = os.environ.get("ODDS_API_KEY", "").strip()
     backup_key = os.environ.get("PROPLINE_API_KEY", "").strip()
+    trace = {}
+    providers = {"The Odds API": "not_configured", "PropLine": "not_configured"}
     result = {"status": "not_configured", "markets": []}
     if key:
         try:
-            result = collect(key, now)
+            result = collect(key, now, trace)
+            providers["The Odds API"] = ("partial" if result["events_failed"] or trace["main"] == "failed"
+                                         else "ok")
         except Exception as error:
+            providers['The Odds API'] = 'failed'
             report_odds_error('event list', error)
             result["status"] = "fetch_failed"
     else:
@@ -350,17 +479,29 @@ def main():
     if backup_key:
         try:
             additions = collect_propline(backup_key, result["markets"], now)
+            providers["PropLine"] = "ok"
             result["markets"].extend(additions)
             if additions:
                 result["status"] = "ok"
             print(f"PropLine provided {len(additions)} FanDuel Anytime TD prices for display.")
         except (OSError, ValueError, TypeError, AttributeError) as error:
             status = f" HTTP {error.code}" if isinstance(error, HTTPError) else ""
+            providers["PropLine"] = "failed"
             print(f"PropLine backup request failed.{status}")
             if result["status"] == "not_configured":
                 result["status"] = "fetch_failed"
 
-    result.update(updated_at=now.isoformat(), source="The Odds API" if key else "PropLine" if backup_key else "The Odds API")
+    try:
+        schedule = json.loads(SCHEDULE.read_text())
+    except (OSError, ValueError):
+        schedule = {}
+    if not isinstance(schedule, dict):
+        schedule = {}
+    rows = result["markets"] + result.get("game_markets", [])
+    sources = sorted({row.get("provider", "The Odds API") for row in rows})
+    result.update(updated_at=now.isoformat(), source=", ".join(sources) or "unavailable",
+                  provider_status=providers, coverage_schedule_status=schedule.get("status", "unavailable"),
+                  coverage=coverage_ledger(schedule, rows, trace, providers, now))
     OUTPUT.write_text(json.dumps(result, indent=2, allow_nan=False))
     print(f"Published {len(result['markets'])} FanDuel outcomes.")
 

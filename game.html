@@ -8,7 +8,7 @@
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1220;color:#eaf4ff}
 body{margin:0}main{max-width:850px;margin:auto;padding:16px 14px 24px}
 a{color:#55e4b4}section{margin:16px 0;padding:16px;background:#152438;border-radius:10px}
-h2{margin-top:0}.muted{color:#b5c9db}li{padding-block:5px}summary{cursor:pointer;padding-block:8px}
+h1{margin:8px 0 4px;font-size:clamp(1.45rem,5.5vw,2rem)}h2{margin:0 0 6px;font-size:1.1rem}p{margin:6px 0}.muted{color:#b5c9db}li{padding-block:5px}summary{cursor:pointer;padding-block:8px}
 select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
 .scores{margin:10px 0 16px}
 .score-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #34485e}
@@ -31,9 +31,38 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
   <a href="./#rewards">Rewards</a>
 </nav>
 <main>
-  <a href="./#games">← Games</a>
+  <a id="game-return" class="game-day-link" href="./#games">← Back to games</a>
   <h1 id="title">Game matchup</h1>
   <p id="game-status" role="status">Loading matchup…</p>
+  <div id="pregame" class="game-day-grid" hidden>
+    <section id="availability" aria-labelledby="availability-heading">
+      <h2 id="availability-heading">Player availability</h2>
+      <p id="availability-status" class="muted" role="status">Checking ESPN injury context. Game-day actives are not verified here.</p>
+      <ul id="injury-notes" class="game-day-list"></ul>
+      <details id="more-injuries" hidden><summary>More reported injury notes</summary><ul id="other-injuries"></ul></details>
+    </section>
+    <section id="markets" aria-labelledby="prices-heading">
+      <h2 id="prices-heading">Published prices</h2>
+      <p id="odds-status" class="muted" role="status">Checking the published odds snapshot…</p>
+      <ul id="price-preview" class="game-day-list"></ul>
+      <details id="game-coverage" hidden>
+        <summary id="game-coverage-summary">Price coverage</summary>
+        <ul id="game-coverage-list" class="game-day-list"></ul>
+      </details>
+      <a id="game-workbench" class="game-day-link" href="./workbench.html" hidden>Open this game in Odds Workbench</a>
+      <details id="market-details" hidden>
+        <summary>All published markets</summary>
+        <p class="muted">Published prices include sportsbook margin. They are not an independent forecast.</p>
+        <div id="all-markets"></div>
+      </details>
+    </section>
+    <section id="usage" aria-labelledby="usage-heading">
+      <h2 id="usage-heading">Recent usage</h2>
+      <p id="usage-status" class="muted" role="status">Checking ESPN completed-game records…</p>
+      <ul id="recent-usage" class="game-day-list"></ul>
+      <details id="more-usage" hidden><summary>More reported usage</summary><ul id="other-usage"></ul></details>
+    </section>
+  </div>
   <section id="scoreboard" hidden>
     <h2 id="score-heading">Score</h2>
     <div id="scores" class="scores"></div>
@@ -53,23 +82,6 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
       <select id="stat-category"><option value="">All categories</option></select>
     </div>
     <div id="box-players"></div>
-  </section>
-  <section id="markets" hidden>
-    <h2>FanDuel odds snapshot</h2>
-    <p id="odds-status" role="status"></p>
-    <div id="all-markets"></div>
-  </section>
-  <section id="likely" hidden>
-    <h2>Highest market-implied chances</h2>
-    <label for="threshold">Minimum chance</label>
-    <select id="threshold"><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select>
-    <p class="muted">Based on published prices, including sportsbook margin. Independent matchup forecasts are currently unavailable.</p>
-    <p id="threshold-status" role="status"></p>
-    <ul id="ranked"></ul>
-  </section>
-  <section id="game-tools">
-    <h2>Tools</h2>
-    <a id="game-parlay" href="./workbench.html#likely-parlays">Build a same-game parlay</a>
   </section>
 </main>
 <script>
@@ -104,28 +116,51 @@ function impliedChance(price) {
   return price > 0 ? 100 / (price + 100) : -price / (100 - price);
 }
 
+const marketOrder = ['h2h', 'spreads', 'totals', 'player_anytime_td', 'player_reception_yds', 'player_rush_yds'];
+const coverageStates = Object.freeze({
+  available:'Quotes reported', no_quotes:'No usable quotes returned', outside_window:'Outside collection window',
+  event_cap:'Game cap reached', credit_limited:'Not requested due to credit budget', market_limited:'Market not requested',
+  not_configured:'Feed not configured', failed:'Request failed', not_attempted:'Not attempted',
+  fallback_not_needed:'Fallback not needed', unsupported_market:'Not collected by this provider',
+  stale:'Quotes expired', timestamp_unknown:'Quote time unavailable', ambiguous_identity:'Game identity not confirmed'
+});
+
+function coverageForGame(game, snapshot) {
+  if (!game.id || !Array.isArray(snapshot.coverage)) return [];
+  const kickoff = Date.parse(game.start);
+  return snapshot.coverage.filter(row => row && String(row.event_id) === String(game.id)
+    && Date.parse(row.commence_time) === kickoff && marketOrder.includes(row.market)
+    && ['The Odds API','PropLine'].includes(row.provider));
+}
+
+function showQuoteCoverage(records) {
+  $('game-coverage').hidden = false;
+  $('game-coverage-summary').textContent = records.length ? 'Price coverage by provider' : 'Price coverage unknown';
+  const shown = records.filter(row => !['unsupported_market','fallback_not_needed'].includes(row.status));
+  $('game-coverage-list').replaceChildren(...(shown.length ? shown.map(row => element('li',
+    label(row.market) + ' · ' + row.provider + ' · ' +
+    (Object.hasOwn(coverageStates,row.status) ? coverageStates[row.status] : 'Coverage unknown')))
+    : [element('li', 'This snapshot does not establish which markets were checked for this game.')]));
+}
+
+function quoteTime(row) {
+  const time = new Date(row.bookmaker_updated);
+  return Number.isFinite(time.getTime()) ? time.toLocaleString() : 'time unavailable';
+}
+
 function selection(row, showMarket = false) {
-  const item = document.createElement('li');
+  const item = element('li');
   const name = [row.player, row.side, row.line].filter(value => value != null && value !== '').join(' ');
   const price = row.odds > 0 ? '+' + row.odds : row.odds;
-  item.textContent = (showMarket ? label(row.market) + ' · ' : '') + name + ' · '
-    + price + ' · ' + (100 * impliedChance(row.odds)).toFixed(1) + '% implied';
-  const workbench = document.createElement('a');
-  const params = new URLSearchParams({
-    pick: [label(row.market), name].filter(Boolean).join(' · '),
-    odds: String(row.odds),
-    event: row.event,
-    kickoff: row.commence_time,
-    market: row.market,
-    updated: row.bookmaker_updated,
-    player: row.player || '',
-    side: row.side || '',
-    line: row.line ?? '',
-  });
-  workbench.href = './workbench.html?' + params;
-  workbench.textContent = 'Use in Workbench';
-  workbench.setAttribute('aria-label', 'Use ' + label(row.market) + ' ' + name + ' in Workbench');
-  item.append(' · ', workbench);
+  item.append(element('span', (showMarket ? label(row.market) + ' · ' : '') + name + ' · ' + price));
+  const rawBook = row.bookmaker || row.book || 'FanDuel';
+  const book = String(rawBook).toLowerCase() === 'fanduel' ? 'FanDuel' : rawBook;
+  const provider = row.provider ? ' via ' + row.provider : '';
+  const kinds = {bookmaker_updated:'Bookmaker price update',market_updated:'Market update',provider_last_seen:'Provider last saw price'};
+  const kind = Object.hasOwn(kinds, row.quote_timestamp_kind) ? kinds[row.quote_timestamp_kind] : 'Price timestamp (kind unreported)';
+  const source = element('small', book + provider + ' · ' + kind + ' ' + quoteTime(row));
+  source.className = 'muted game-day-source';
+  item.append(source);
   return item;
 }
 
@@ -135,7 +170,18 @@ function showMarkets(rows) {
     if (!groups.has(row.market)) groups.set(row.market, []);
     groups.get(row.market).push(row);
   }
-  for (const [market, selections] of groups) {
+  const available = [...groups.keys()].sort((a, b) =>
+    (marketOrder.includes(a) ? marketOrder.indexOf(a) : marketOrder.length)
+    - (marketOrder.includes(b) ? marketOrder.indexOf(b) : marketOrder.length)
+    || label(a).localeCompare(label(b)));
+  const moneyline = groups.get('h2h') || [];
+  // Prefer a compact matchup-level sample. Never sort prices as picks or probabilities.
+  const preview = moneyline.length ? moneyline.slice(0, 2) : (groups.get(available[0]) || []).slice(0, 1);
+  const nextMarket = available.find(key => key !== preview[0]?.market && marketOrder.slice(0, 3).includes(key));
+  if (nextMarket) preview.push(groups.get(nextMarket)[0]);
+  $('price-preview').replaceChildren(...preview.map(row => selection(row, true)));
+  for (const market of available) {
+    const selections = groups.get(market);
     const group = document.createElement('details');
     const heading = document.createElement('summary');
     heading.textContent = label(market) + ' (' + selections.length + ')';
@@ -144,18 +190,64 @@ function showMarkets(rows) {
     group.append(heading, list);
     $('all-markets').append(group);
   }
-  function rank() {
-    const threshold = Number($('threshold').value);
-    const qualified = rows.filter(row => 100 * impliedChance(row.odds) >= threshold)
-      .sort((a, b) => impliedChance(b.odds) - impliedChance(a.odds));
-    $('ranked').replaceChildren(...qualified.map(row => selection(row, true)));
-    $('threshold-status').textContent = qualified.length
-      ? qualified.length + ' selections at or above ' + threshold + '%'
-      : 'No published selections reach ' + threshold + '%.';
+  $('market-details').hidden = !available.length;
+}
+
+const injuryLabels = {
+  OUT: 'Reported out',
+  IR: 'Reported injured reserve',
+  DOUBTFUL: 'Doubtful',
+  QUESTIONABLE: 'Questionable',
+  'REPORTED INJURED': 'Injury reported; game status not confirmed',
+};
+
+function matchingContext(game, snapshot, now = Date.now()) {
+  const context = snapshot?.games?.[String(game.id)];
+  const kickoff = Date.parse(game.start);
+  if (!freshTimestamp(snapshot?.checked_at, now) || !Number.isFinite(kickoff)
+      || kickoff <= now || Date.parse(context?.start) !== kickoff) return null;
+  if (!context.players || typeof context.players !== 'object' || Array.isArray(context.players)) return null;
+  // ESPN context may include a surname-suffix alias for the same matched player.
+  const groups = new Map();
+  for (const [name, row] of Object.entries(context.players)) {
+    const key = normalize(name).replace(/ (?:jr|sr|ii|iii|iv)\.?$/i, '');
+    if (!key || !row || typeof row !== 'object') continue;
+    const alias = groups.get(key);
+    if (!alias || name.length > alias.name.length) groups.set(key, {name, row});
   }
-  $('threshold').addEventListener('change', rank);
-  rank();
-  $('likely').hidden = false;
+  const display = name => name.replace(/\b\p{L}/gu, letter => letter.toUpperCase());
+  return [...groups.values()].map(({name, row}) => ({name: display(name), row}))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function fillContextList(primary, secondary, details, records, format) {
+  $(primary).replaceChildren(...records.slice(0, 2).map(format));
+  $(secondary).replaceChildren(...records.slice(2).map(format));
+  $(details).hidden = records.length <= 2;
+}
+
+async function showPregameContext(game) {
+  try {
+    const snapshot = await readSnapshot('td_context');
+    const players = matchingContext(game, snapshot);
+    if (!players?.length) throw new Error('No matching context');
+    const when = new Date(snapshot.checked_at).toLocaleString();
+    const injuries = players.filter(({row}) => Object.hasOwn(injuryLabels, row.injury));
+    const usage = players.filter(({row}) => Number.isInteger(row.games) && row.games >= 3 && row.games <= 6
+      && Number.isFinite(row.opportunities) && row.opportunities >= 0);
+    $('availability-status').textContent = (injuries.length ? 'ESPN injury context checked ' + when + '. '
+      : 'No injury notes in this ESPN snapshot (' + when + '). ') + 'Game-day actives are not verified here.';
+    $('usage-status').textContent = usage.length
+      ? 'ESPN completed-game box scores · checked ' + when + '. Carries plus targets per sampled game; not expected touches.'
+      : 'No matching recent ESPN usage was published for this game.';
+    fillContextList('injury-notes', 'other-injuries', 'more-injuries', injuries,
+      ({name, row}) => element('li', name + ' · ' + injuryLabels[row.injury]));
+    fillContextList('recent-usage', 'other-usage', 'more-usage', usage,
+      ({name, row}) => element('li', name + ' · ' + row.opportunities + ' per game (' + row.games + ' sampled)'));
+  } catch {
+    $('availability-status').textContent = 'Current ESPN injury context is unavailable for this game. Game-day actives are not verified here.';
+    $('usage-status').textContent = 'Current ESPN completed-game usage is unavailable for this game.';
+  }
 }
 
 async function readSnapshot(name) {
@@ -262,7 +354,11 @@ async function showBoxScore(game) {
 }
 
 async function loadMatchup() {
-  const id = new URLSearchParams(location.search).get('id');
+  const params = new URLSearchParams(location.search);
+  const id = params.get('id');
+  if (params.get('from') === 'games' && id) {
+    $('game-return').href = './?returnGame=' + encodeURIComponent(id) + '#games';
+  }
   let game;
   try {
     const schedule = await readSnapshot('games');
@@ -278,35 +374,45 @@ async function loadMatchup() {
   $('title').textContent = game.away.name + ' at ' + game.home.name;
   const start = new Date(game.start);
   $('game-status').textContent = (game.status || 'Scheduled') + ' · '
-    + (game.start && Number.isFinite(start.getTime()) ? start.toLocaleString() : 'Kickoff time unavailable');
+    + (game.start && Number.isFinite(start.getTime()) ? 'Kickoff ' + start.toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) + ' (your time)' : 'Kickoff time unavailable');
   const final = game.state === 'post' || !game.state && /final|completed/i.test(game.status);
   const live = game.state === 'in' || !game.state && /live|in progress|halftime/i.test(game.status);
   if (final || live) {
    showScore(game, final);
-   $('game-tools').hidden = true;
    if (final) await showBoxScore(game);
    return;
   }
-  $('game-parlay').href = './workbench.html?' + new URLSearchParams({
+  $('pregame').hidden = false;
+  if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+    $('odds-status').textContent = 'No confirmed upcoming kickoff for this game. Pregame prices are hidden.';
+    $('availability-status').textContent = 'Current game-day actives are not verified here.';
+    $('usage-status').textContent = 'Pregame usage is not shown without a confirmed upcoming kickoff.';
+    return;
+  }
+  $('game-workbench').href = './workbench.html?' + new URLSearchParams({
     filterGame: game.away.name + ' @ ' + game.home.name, filterKickoff: game.start,
-  }) + '#likely-parlays';
-  $('markets').hidden = false;
+  });
+  $('game-workbench').hidden = false;
+  // Context and prices resolve independently so one source cannot hide the other.
+  void showPregameContext(game);
   try {
     const snapshot = await readSnapshot('odds');
-    if (!['ok', 'no_markets'].includes(snapshot.status)) throw new Error('Odds unavailable');
     const now = Date.now();
     if (!freshTimestamp(snapshot.updated_at, now)) {
       $('odds-status').textContent = 'The published FanDuel snapshot is out of date.';
       return;
     }
+    const coverage = coverageForGame(game, snapshot);
+    showQuoteCoverage(coverage);
     const rows = matchingMarkets(game, [
       ...(Array.isArray(snapshot.markets) ? snapshot.markets : []),
       ...(Array.isArray(snapshot.game_markets) ? snapshot.game_markets : []),
-    ], now);
+    ], now).filter(row => !coverage.some(entry => entry.status === 'ambiguous_identity'
+      && entry.market === row.market && entry.provider === row.provider));
     const checked = Date.parse(snapshot.updated_at);
     $('odds-status').textContent = rows.length
-      ? 'Snapshot prices may change.' + (Number.isFinite(checked) ? ' Feed checked ' + new Date(checked).toLocaleString() + '.' : '')
-      : 'No FanDuel lines for this matchup in the current snapshot. Coverage is limited to selected games and prop markets.';
+      ? 'Snapshot, not live. Feed checked ' + new Date(checked).toLocaleString() + '.'
+      : 'No usable FanDuel lines for this game in the snapshot. See price coverage for what was checked.';
     if (snapshot.status === 'ok' && Number.isInteger(snapshot.events_failed) && snapshot.events_failed > 0) {
       $('odds-status').textContent += ' Some game prices could not be loaded.';
     }

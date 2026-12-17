@@ -14,6 +14,11 @@ The GitHub Actions workflow collects bounded public ESPN game/box-score and rost
 
 **This is not a validated predictive betting system.** ESPN roster listing does not verify active or injury-free status. The Odds API sample is not comprehensive. All experimental prediction readiness is disabled.
 
+## Game-day data and model evidence
+
+- [Forecast Scorecard operator guide](FORECAST-SCORECARD.md): freeze and grade one bounded pregame cohort using published snapshots, without a new odds-provider call.
+- [Game-day acceptance checklist](docs/GAME-DAY-ACCEPTANCE.md): conditions for coverage, quote labels, release identity, and phone navigation.
+
 ## Run offline checks
 
 From the repository root with Python 3 and Node.js installed:

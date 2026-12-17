@@ -26,7 +26,7 @@ jobs:
       - name: Compile all Python scripts
         run: python3 -m compileall -q scripts tests
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: verify
     runs-on: ubuntu-latest
     environment:
@@ -215,6 +215,7 @@ jobs:
           cp history.html _site/history.html
           cp compare.html _site/compare.html
           cp evaluation.html _site/evaluation.html
+          cp scorecard.html _site/scorecard.html
           cp probabilities.html _site/probabilities.html
           cp matchups.html _site/matchups.html
           cp market-audit.html _site/market-audit.html
@@ -251,6 +252,8 @@ jobs:
           cp data/history_quality.json _site/data/history_quality.json
           cp 404.html _site/404.html
           touch _site/.nojekyll
+      - name: Fingerprint staged release files
+        run: python3 scripts/build_release_manifest.py _site
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
@@ -260,4 +263,4 @@ jobs:
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
       - name: Verify actual published Pages responses
-        run: python3 scripts/check_live_pages.py "${{ steps.deployment.outputs.page_url }}"
+        run: python3 scripts/check_live_pages.py "${{ steps.deployment.outputs.page_url }}" _site/data/release_manifest.json

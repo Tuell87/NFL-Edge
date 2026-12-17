@@ -26,7 +26,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <button class="tab" type="button" role="tab" id="tab-rewards" aria-controls="panel-rewards" aria-selected="false" tabindex="-1" data-tab="rewards">Rewards</button>
 </nav>
 <section class="tab-panel" role="tabpanel" id="panel-games" aria-labelledby="tab-games">
-<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Build the most likely parlays</span></a><a class="quick-link" href="./#odds"><strong>Anytime TD by Game</strong><span>Choose a matchup and see available prices</span></a></div>
+<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Odds Workbench</strong><span>Browse published prices and calculate payouts</span></a><a class="quick-link" href="./#odds"><strong>Anytime TD by Game</strong><span>Choose a matchup and see available prices</span></a></div>
 <section class="panel"><div class="row"><h2>NFL Games</h2><button id="refresh" type="button">Refresh</button></div><p id="games-status" class="muted" role="status">Loading game schedule…</p><p id="games-time" class="small muted"></p><div class="game-filters" role="group" aria-label="Game status filter"><button class="game-filter" type="button" data-filter="all" aria-pressed="true">All</button><button class="game-filter" type="button" data-filter="scheduled" aria-pressed="false">Upcoming</button><button class="game-filter" type="button" data-filter="live" aria-pressed="false">Live</button><button class="game-filter" type="button" data-filter="final" aria-pressed="false">Final</button></div><div id="games"></div></section>
 <p class="compact-note">ESPN scoreboard snapshot. Scores and start times may change between refreshes.</p></section>
 <section class="tab-panel" role="tabpanel" id="panel-players" aria-labelledby="tab-players" hidden>
@@ -34,13 +34,13 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <div class="quick-links"><a class="quick-link" href="./players.html"><strong>Recent Player Statistics</strong><span>Search latest completed-game stats</span></a><a class="quick-link" href="./history.html"><strong>Historical Player Game Logs</strong><span>Search historical games by player or team</span></a><a class="quick-link" href="./matchups.html"><strong>Upcoming Matchup Readiness</strong><span>Upcoming opponent pairings · no picks</span></a><a class="quick-link" href="./compare.html"><strong>Historical Prop Comparison</strong><span>Historical lines vs past yardage</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-odds" aria-labelledby="tab-odds" hidden>
 <h2>Odds &amp; Tools</h2>
-<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Parlay Builder</strong><span>Rank game markets and player props by chance</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Build an Anytime TD Parlay</strong><span>Open the builder with Anytime TD selected</span></a></div>
+<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Odds Workbench</strong><span>Browse published prices and calculate payouts</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Anytime TD prices</strong><span>Open the Workbench with Anytime TD selected</span></a></div>
 <section class="panel reward-form" aria-labelledby="td-heading">
 <h3 id="td-heading">Top Anytime TD Scorers</h3>
 <p class="compact-note" id="td-method">Ranks up to three by estimated scoring chance using fresh sportsbook prices and available ESPN context. Estimates are experimental. FanDuel prices include sportsbook margin.</p>
 <label>Choose an upcoming game<select id="td-game" aria-describedby="td-method" disabled></select></label>
 <p id="td-status" role="status">Loading the ESPN schedule and FanDuel prices…</p>
-<p><a id="td-workbench" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder" hidden>Open this game in the Parlay Builder</a></p>
+<p><a id="td-workbench" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder" hidden>Open this game in Odds Workbench</a></p>
 <ol id="td-rankings" hidden></ol>
 </section>
 <section class="panel" id="weekly-td">
@@ -53,11 +53,11 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <div class="quick-links"><a class="quick-link" href="./odds.html"><strong>FanDuel Player Odds</strong><span><span id="odds-summary">Checking published odds…</span></span></a><a class="quick-link" href="./workbench.html#advanced-calculator"><strong>Single-Bet Calculator</strong><span>Break-even price and manual EV</span></a><a class="quick-link" href="./market.html"><strong>Two-Way Market Comparison</strong><span>Over/under prices and estimated vig</span></a><a class="quick-link" href="./market-audit.html"><strong>FanDuel Line Research</strong><span>Why market comparisons qualify or fail</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-research" aria-labelledby="tab-research" hidden>
 <section class="panel"><h2>Model Research Readiness</h2><p id="research-status" class="muted" role="status">Checking research coverage…</p><p id="research-detail" class="small muted"></p><p class="small notice">Research only. Injuries and game-day active status are not verified.</p></section>
-<h3 class="section-heading">Model validation</h3><div class="quick-links"><a class="quick-link" href="./opponent-seasons.html"><strong>Season-Separated Model Test</strong><span>Frozen pre-season estimates · earlier seasons only</span></a><a class="quick-link" href="./opponent-rolling.html"><strong>Rolling Model Validation</strong><span>Three later-date windows · opponent adjustments research</span></a><a class="quick-link" href="./opponent-holdout.html"><strong>Opponent Holdout Test</strong><span>Later-date paired model comparison · research only</span></a><a class="quick-link" href="./probabilities.html"><strong>Probability Validation Lab</strong><span>Walk-forward Brier score · experimental, not picks</span></a><a class="quick-link" href="./opponent-evaluation.html"><strong>Opponent Adjustment Test</strong><span>Paired walk-forward yardage MAE · research only</span></a></div>
+<h3 class="section-heading">Model validation</h3><div class="quick-links"><a class="quick-link" href="./scorecard.html"><strong>Forecast Scorecard</strong><span>See what was issued, priced, matched, and graded</span></a><a class="quick-link" href="./opponent-seasons.html"><strong>Season-Separated Model Test</strong><span>Frozen pre-season estimates · earlier seasons only</span></a><a class="quick-link" href="./opponent-rolling.html"><strong>Rolling Model Validation</strong><span>Three later-date windows · opponent adjustments research</span></a><a class="quick-link" href="./opponent-holdout.html"><strong>Opponent Holdout Test</strong><span>Later-date paired model comparison · research only</span></a><a class="quick-link" href="./probabilities.html"><strong>Probability Validation Lab</strong><span>Walk-forward Brier score · experimental, not picks</span></a><a class="quick-link" href="./opponent-evaluation.html"><strong>Opponent Adjustment Test</strong><span>Paired walk-forward yardage MAE · research only</span></a></div>
 <h3 class="section-heading">Data quality</h3><div class="quick-links"><a class="quick-link" href="./feed-integrity.html"><strong>Feed Integrity</strong><span>Historical, schedule and roster data consistency</span></a><a class="quick-link" href="./roster-quality.html"><strong>Roster Coverage</strong><span>ESPN athlete ID matching · not active status</span></a><a class="quick-link" href="./history-quality.html"><strong>Data Quality</strong><span>ESPN history coverage and missing box scores</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-project" aria-labelledby="tab-project" hidden>
 <h2>Project & Help</h2><div class="quick-links"><a class="quick-link" href="./dashboard.html"><strong>Project Command Center</strong><span>Current GitHub PRs · CI and deployments · research status</span></a><a class="quick-link" href="./legacy-demo.html"><strong>Touchdown Probability Lab</strong><span>Educational simulation · not live odds</span></a><a class="quick-link" href="https://github.com/Tuell87/NFL-Edge/blob/main/NFL-EDGE-PROJECT-TRACKER.md"><strong>Engineering Tracker</strong><span>Open priorities and architecture</span></a><a class="quick-link" href="https://github.com/Tuell87/NFL-Edge/blob/main/PROJECT-AUDIT-2026-11-23.md"><strong>Project Audit</strong><span>Fixed issues and review decisions</span></a></div>
-<details class="panel"><summary>How to use NFL Edge</summary><p class="compact-note">Scores come from ESPN's public scoreboard. Odds come from separate FanDuel snapshots collected through The Odds API. Timestamps describe feed collection, not a guarantee that prices are unchanged. Manual EV tools require your own estimates.</p></details></section>
+<details class="panel"><summary>How to use NFL Edge</summary><p class="compact-note">Scores come from ESPN's public scoreboard. Odds come from separate FanDuel snapshots; individual rows identify their provider when known. Timestamps describe feed collection, not a guarantee that prices are unchanged. Manual EV tools require your own estimates.</p></details></section>
 <section class="tab-panel" role="tabpanel" id="panel-rewards" aria-labelledby="tab-rewards" hidden>
 <h2>FanDuel Rewards</h2>
 <p class="compact-note">Enter an offer from your FanDuel Rewards Hub. Confirm its exact terms and current price in FanDuel before using it.</p>
@@ -99,6 +99,11 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 const $=id=>document.getElementById(id);
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;}
 function fmtDate(value){if(!value)return 'Time unavailable';const d=new Date(value);return Number.isNaN(d.getTime())?'Time unavailable':d.toLocaleString();}
+function quoteAttribution(kind, time, provider) {
+ const labels = {bookmaker_updated:'Bookmaker price update',market_updated:'Market update',provider_last_seen:'Provider last saw price'};
+ const label = Object.hasOwn(labels, kind) ? labels[kind] : 'Price timestamp (kind unreported)';
+ return [provider ? 'Via ' + provider : '', label + ': ' + fmtDate(time)].filter(Boolean).join(' · ');
+}
 const weeklyTdPage = new URLSearchParams(location.search).get('view') === 'weekly-td';
 if (weeklyTdPage) {
  document.documentElement.classList.add('weekly-td-page');
@@ -107,7 +112,54 @@ if (weeklyTdPage) {
  $('weekly-td-open').hidden = true;
 }
 const TAB_IDS=['games','players','odds','research','project','rewards'];
+const GAME_RETURN_KEY = 'nfl-edge:games-return:v1';
+const GAME_FILTERS = ['all', 'scheduled', 'live', 'final'];
 let currentGames=[],gameFilter='all';
+let pendingGameReturn = readGameReturn();
+if (pendingGameReturn) setGameFilter(pendingGameReturn.filter);
+
+function readGameReturn() {
+ if (weeklyTdPage || (location.hash && location.hash !== '#games')) return null;
+ try {
+  const id = new URLSearchParams(location.search).get('returnGame');
+  const saved = id ? JSON.parse(window.sessionStorage.getItem(GAME_RETURN_KEY)) : history.state?.nflGamesReturn;
+  if (!saved || typeof saved.id !== 'string' || (id && saved.id !== id)
+      || !GAME_FILTERS.includes(saved.filter) || !Number.isFinite(saved.scrollY) || saved.scrollY < 0
+      || !Number.isFinite(saved.time) || Date.now() - saved.time > 86400000 || saved.time > Date.now()) return null;
+  return saved;
+ } catch { return null; }
+}
+
+function setGameFilter(filter) {
+ if (!GAME_FILTERS.includes(filter)) return;
+ gameFilter = filter;
+ for (const button of document.querySelectorAll('[data-filter]')) {
+  button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+ }
+}
+
+function rememberGameReturn(id, event) {
+ if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || (event.button && event.button !== 0)) return;
+ const saved = {id: String(id), filter: gameFilter, scrollY: window.scrollY || 0, time: Date.now()};
+ try { window.sessionStorage.setItem(GAME_RETURN_KEY, JSON.stringify(saved)); } catch {}
+ try { history.replaceState({...history.state, nflGamesReturn: saved}, '', location.href); } catch {}
+}
+
+function restoreGameReturn() {
+ if (!pendingGameReturn) return;
+ const saved = pendingGameReturn;
+ pendingGameReturn = null;
+ window.requestAnimationFrame(() => {
+  if ($('panel-games').hidden) return;
+  document.getElementById('game-card-' + saved.id)?.focus({preventScroll:true});
+  window.scrollTo(0, saved.scrollY);
+  const url = new URL(location.href);
+  if (url.searchParams.has('returnGame')) {
+   url.searchParams.delete('returnGame');
+   try { history.replaceState({...history.state, nflGamesReturn: saved}, '', url); } catch {}
+  }
+ });
+}
 function selectTab(name,updateHash=true){if(!TAB_IDS.includes(name))name='games';for(const id of TAB_IDS){const active=id===name,tab=$('tab-'+id),panel=$('panel-'+id);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;panel.hidden=!active;}if(updateHash&&location.hash!=='#'+name)history.replaceState(null,'','#'+name);}
 for(const tab of document.querySelectorAll('[data-tab]')){tab.addEventListener('click',()=>selectTab(tab.dataset.tab));tab.addEventListener('keydown',e=>{if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;e.preventDefault();const i=TAB_IDS.indexOf(tab.dataset.tab);const next=e.key==='Home'?0:e.key==='End'?TAB_IDS.length-1:(i+(e.key==='ArrowRight'?1:-1)+TAB_IDS.length)%TAB_IDS.length;selectTab(TAB_IDS[next]);$('tab-'+TAB_IDS[next]).focus();});}
 window.addEventListener('hashchange',()=>selectTab(location.hash.slice(1),false));
@@ -134,8 +186,10 @@ function renderGames() {
   const card = game.id ? node('a', 'game-link') : article;
   card.append(row, node('div', 'small muted', (game.status || 'Scheduled') + ' · ' + fmtDate(game.start)));
   if (game.id) {
-   const action = {scheduled: 'View matchup odds & tools', live: 'View live game details', final: 'View box score'}[gameGroup(game)];
-   card.href = './game.html?id=' + encodeURIComponent(game.id);
+   const action = {scheduled: 'View matchup', live: 'View live game details', final: 'View box score'}[gameGroup(game)];
+   card.id = 'game-card-' + String(game.id);
+   card.href = './game.html?id=' + encodeURIComponent(game.id) + '&from=games';
+   card.addEventListener('click', event => rememberGameReturn(game.id, event));
    card.setAttribute('aria-label', action + ' for ' + away + ' at ' + home);
    card.append(node('span', 'game-action small', action + ' ›'));
    article.append(card);
@@ -148,7 +202,7 @@ function renderGames() {
   list.append(article);
  }
 }
-for(const btn of document.querySelectorAll('[data-filter]'))btn.addEventListener('click',()=>{gameFilter=btn.dataset.filter;for(const b of document.querySelectorAll('[data-filter]'))b.setAttribute('aria-pressed',String(b===btn));renderGames();});
+for(const btn of document.querySelectorAll('[data-filter]'))btn.addEventListener('click',()=>{pendingGameReturn=null;setGameFilter(btn.dataset.filter);renderGames();});
 async function loadGames() {
  const refresh = $('refresh');
  if (refresh.disabled) return;
@@ -172,6 +226,7 @@ async function loadGames() {
   status.textContent = games.length + ' games in scoreboard snapshot' + (coverage[data.schedule_coverage] || '');
   currentGames = games;
   renderGames();
+  restoreGameReturn();
  } catch {
   status.textContent = 'Game data unavailable. Try again later.';
  } finally {
@@ -274,7 +329,7 @@ function renderRewards() {
   item.append(node('summary','', [row.player, rewardMarketLabel(row.market), row.side, row.line, rewardPrice(row.odds)].filter(value => value != null && value !== '').join(' · ')));
   item.append(node('p','compact-note',row.event + ' · Kickoff ' + fmtDate(row.commence_time)));
   item.append(node('p','', rewardMoney.format(payout) + (bonus ? ' bonus cash payout' : ' boosted net profit') + ' if it wins · ' + (implied * 100).toFixed(1) + '% price-implied'));
-  item.append(node('p','compact-note','Bookmaker update: ' + fmtDate(row.bookmaker_updated)));
+  item.append(node('p','compact-note',quoteAttribution(row.quote_timestamp_kind, row.bookmaker_updated, row.provider)));
   const button = node('button','','Use price in manual comparison');
   button.type = 'button';
   button.addEventListener('click', () => {
@@ -319,7 +374,7 @@ function anytimeTdGames(snapshot, now = Date.now()) {
    const hasConsensus = consensus?.books >= 2 && consensus.chance > 0 && consensus.chance < 1;
    const market = hasConsensus ? consensus.chance : chance;
    players.set(playerKey, {player, odds: row.odds, chance, market, books: hasConsensus ? consensus.books : 0,
-    updated, provider: row.provider, conflicting: false});
+    updated, provider: row.provider, timestampKind: row.quote_timestamp_kind, conflicting: false});
   } else if (updated === prior.updated && row.odds !== prior.odds) {
    prior.conflicting = true;
   }
@@ -405,6 +460,7 @@ function tdRankingItem(row) {
  const notes = [...(row.notes ?? [])];
  if (row.books) notes.unshift((row.market * 100).toFixed(1) + '% median implied across ' + row.books + ' books');
  if (notes.length) item.append(node('div', 'small muted', notes.join(' · ')));
+ if (Number.isFinite(row.updated)) item.append(node('small', 'muted game-day-source', quoteAttribution(row.timestampKind, row.updated, row.provider)));
  return item;
 }
 
@@ -472,15 +528,15 @@ function renderAnytimeTd() {
  if (game) {
   const quote = game.quote ?? game;
   const filters = new URLSearchParams({filterMarket:'player_anytime_td', filterGame:quote.event, filterKickoff:new Date(quote.start).toISOString()});
-  builder.href = './workbench.html?' + filters + '#likely-parlays';
+  builder.href = './workbench.html?' + filters;
  }
  for (const row of game?.leaders ?? []) {
   list.append(tdRankingItem(row));
  }
  const priceStatus = !tdSnapshot ? 'Checking published FanDuel prices…'
-  : tdSnapshot.coverage_note === 'credit_limit' ? 'The odds provider is out of monthly credits. You can enter FanDuel prices in the Parlay Builder.'
+  : tdSnapshot.coverage_note === 'credit_limit' ? 'The odds provider is out of monthly credits. You can enter FanDuel prices in Odds Workbench.'
   : tdSnapshot.coverage_note === 'credit_budget' ? 'No prices for this game in the current snapshot. The feed limits requests to stay within its monthly credits.'
-  : tdSnapshot.status === 'fetch_failed' ? 'The FanDuel feed could not load prices. You can enter odds in the Parlay Builder.'
+  : tdSnapshot.status === 'fetch_failed' ? 'The FanDuel feed could not load prices. You can enter odds in Odds Workbench.'
   : game?.quote ? 'No eligible scorers after applying ESPN injury context.'
   : 'No fresh FanDuel anytime TD prices were published for this game.';
  $('td-status').textContent = game
