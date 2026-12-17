@@ -20,7 +20,7 @@ test('payout includes stake and distinguishes combined and separate selections',
  vm.runInNewContext(helpers + `
   const legs = [{price: 150, game: 'a'}, {price: 200, game: 'b'}, {price: -150, game: 'c'}];
   assert.equal(slipTotals(legs.slice(0, 1), 10, false, 0).total, 25);
-  assert.equal(slipTotals(legs, 10, false, 0).total, 125);
+  assert.equal(slipTotals(legs, 10, false, 0).total, null);
   assert.equal(slipTotals(legs, 10, true, 0).risk, 30);
   assert.equal(slipTotals(legs, 10, true, 0).total, 71.67);
   legs[1].game = 'a';
@@ -53,6 +53,7 @@ test('game-scoped Anytime TD builder filters matchup and player independently', 
   $: id => fields[id], Option: function(label, value) { Object.assign(this, {label, value}); },
   publishedProps: props, slipGameFilter: 'Away @ Home', slipKickoffFilter: Date.parse(kickoff),
   slipLabel: selection => selection.player, slipAmerican: String, slipSearchKey: value => value.toLowerCase(),
+  publishedFresh: () => true, quoteSource: () => 'fixture source', renderCoverage: () => {},
  });
  assert.equal(fields['slip-quote'].options.length, 2);
  assert.match(fields['slip-quote'].options[1].label, /Ja’Marr Chase/);
@@ -74,35 +75,65 @@ test('parlay player choices use matching rosters when prices are unavailable', (
  assert.deepEqual(Array.from(names(teams, [{player:'Listed Prop'}], 'Away @ Home')), ['Listed Prop','Player A','Player B','Player Z']);
 });
 
-test('likely parlays share strong legs, rank by chance, and reject incompatible same-game legs', () => {
- const vm = require('node:vm');
- const priceHelpers = html.slice(html.indexOf('const slipPriceValid'), html.indexOf('function slipTotals'));
- const ranking = html.slice(html.indexOf('const likelyGameKey'), html.indexOf('let likelyData'));
- vm.runInNewContext(priceHelpers + ranking + `
-  const now = Date.parse('2026-12-01T00:00Z');
-  const base = {event:'Away @ Home', commence_time:'2026-12-01T01:00Z', bookmaker_updated:'2026-12-01T00:00Z', player:''};
-  const game_markets = [
-   {...base, market:'h2h', side:'Home', odds:-300},
-   {...base, market:'h2h', side:'Away', odds:270},
-   {...base, market:'spreads', side:'Home', line:-6, odds:-150},
-   {...base, market:'totals', side:'Over', line:45.5, odds:-130},
-   {...base, market:'totals', side:'Under', line:45.5, odds:120},
-  ];
-  const markets = [
-   {...base, market:slipTdMarket, side:'Yes', player:'Runner', odds:-190, commence_time:'2026-12-01T01:10Z'},
-   {...base, market:slipTdMarket, side:'Yes', player:'Expired', odds:-999, bookmaker_updated:'2026-11-29T23:59Z'},
-   {...base, market:slipTdMarket, side:'Yes', player:'Started', odds:-999, commence_time:'2026-11-30T23:59Z'},
-  ];
-  const candidates = likelyCandidates({updated_at: base.bookmaker_updated, markets, game_markets}, now);
-  assert.equal(candidates.length, 6);
-  assert.equal(new Set(candidates.map(candidate => candidate.game)).size, 1);
-  const {tickets} = likelyTickets(candidates, 2, 6);
-  assert.equal(tickets.length, 6);
-  assert.equal(tickets[0].legs[0].row.side, 'Home');
-  assert.equal(tickets[0].legs[1].row.player, 'Runner');
-  assert.equal(tickets[1].legs[0].row.side, 'Home');
-  assert.ok(tickets[0].chance > tickets.at(-1).chance);
-  assert.ok(tickets.every(ticket => likelyCompatible(...ticket.legs)));
-  assert.equal(new Set(tickets.map(ticket => JSON.stringify(ticket.legs.map(leg => leg.label)))).size, 6);
- `, {assert, slipTdMarket: 'player_anytime_td', slipMarket: String});
+const source = html;
+const script = source.match(/<script>([\s\S]*?)<\/script>/)[1];
+const start = script.indexOf('const slipAmerican');
+const end = script.indexOf('\nfunction renderSlipTotals', start);
+const now = Date.parse('2026-12-17T03:00:00Z');
+class TestDate extends Date { static now() { return now; } }
+const stamp = distance => new Date(now + distance).toISOString();
+function helpers(coverage) {
+ const odds = {updated_at: stamp(-1000), coverage};
+ const nodes = {};
+ const get = id => nodes[id] ||= {};
+ const api = new Function('slipData','slipGameFilter','slipKickoffFilter','$','slipMarket','Date',
+ script.slice(start,end)+'; return {slipTotals,quoteSource,publishedFresh,oldLeg,renderCoverage};')
+ (odds,'',NaN,get,market=>market,TestDate);
+ return {api, nodes};
+}
+test('Workbench script compiles and has no joint odds or ranking generator', () => {
+ assert.doesNotThrow(() => new Function(script));
+ assert.doesNotMatch(source,/Most Likely Parlays|likelyTickets|likelyCandidates|Independence score/i);
+});
+test('manual combined only; single and separate use their actual input prices', () => {
+ const {api} = helpers();
+ const legs = [{price:150},{price:-200}];
+ assert.equal(api.slipTotals(legs,10,false,null).total,null);
+ assert.equal(api.slipTotals(legs,10,false,500).total,60);
+ assert.equal(api.slipTotals(legs,10,true,null).total,40);
+ assert.equal(api.slipTotals(legs.slice(0,1),10,false,500).total,25);
+});
+test('price identity, timestamp meaning and age are not conflated', () => {
+ const {api} = helpers();
+ const row = {commence_time:stamp(3600000),bookmaker_updated:stamp(-5000),
+   bookmaker:'FanDuel',provider:'PropLine',quote_timestamp_kind:'provider_last_seen'};
+ assert.match(api.quoteSource(row),/Book: FanDuel · Source: PropLine · provider last seen:/);
+ assert.equal(api.publishedFresh(row,now),true);
+ assert.equal(api.oldLeg({kind:'published',row},now+3600001),true);
+ assert.equal(api.oldLeg({kind:'linked',kickoff:now-1},now),true);
+ assert.equal(api.oldLeg({kind:'manual'},now),false);
+ assert.match(source,/const hasPayout = validStake && !retained/);
+});
+test('legacy, missing, and partial coverage are explicit', () => {
+ const legacy = helpers();
+ legacy.api.renderCoverage();
+ assert.match(legacy.nodes['slip-coverage'].textContent,/Coverage unknown/);
+ const partial = helpers([{event:'A @ B',market:'h2h',provider:'The Odds API',status:'credit_limited'}]);
+ partial.api.renderCoverage();
+ assert.match(partial.nodes['slip-coverage'].textContent,/Partial/);
+ assert.match(partial.nodes['slip-coverage-body'].textContent,/The Odds API.*credit limit/);
+});
+
+test('adding or removing a leg clears the manually entered combined price', () => {
+ const add = source.slice(source.indexOf('function addSlipLeg'),source.indexOf('let slipRoster'));
+ const remove = source.slice(source.indexOf("remove.addEventListener('click'"),source.indexOf('item.append(title'));
+ assert.match(add,/\$\('slip-combined-price'\)\.value = ''/);
+ assert.match(remove,/\$\('slip-combined-price'\)\.value = ''/);
+});
+
+test('fresh but ambiguously matched published entries are withheld from the calculator', () => {
+ const row = {event:'A @ B',market:'player_rush_yds',provider:'The Odds API',commence_time:stamp(3600000),bookmaker_updated:stamp(-5000)};
+ const {api} = helpers([{...row,status:'ambiguous_identity',commence_time:stamp(3600000+600000)}]);
+ assert.equal(api.publishedFresh(row,now),false);
+ assert.equal(api.publishedFresh({...row,provider:'PropLine'},now),true);
 });

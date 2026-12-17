@@ -45,7 +45,7 @@ th:last-child,td:last-child{text-align:right}
 <main>
 <a href="./#odds">← Odds &amp; Calculators</a>
 <h1>FanDuel player odds</h1>
-<p class="muted">Published snapshots via The Odds API for up to two upcoming games. Check FanDuel for current prices.</p>
+<p class="muted">Published FanDuel snapshots. The data provider and timestamp basis are shown per price when known. Check FanDuel for current prices.</p>
 <p id="status" role="status">Loading published odds…</p>
 <p id="updated" class="muted"></p>
 <div class="filters">
@@ -62,7 +62,7 @@ th:last-child,td:last-child{text-align:right}
 </div>
 <p id="results" role="status"></p>
 <table id="board" aria-label="FanDuel player odds snapshot" hidden>
-<thead><tr><th scope="col">Player / game</th><th scope="col">Market / selection</th><th scope="col">Price<small>Bookmaker update</small></th></tr></thead>
+<thead><tr><th scope="col">Player / game</th><th scope="col">Market / selection</th><th scope="col">Price<small>Source and age</small></th></tr></thead>
 <tbody id="list"></tbody>
 </table>
 <div id="pagination" class="pagination" role="group" aria-label="Odds results pages" hidden>
@@ -81,6 +81,10 @@ const marketLabels = {
 };
 const pageSize = 20;
 let rows = [];
+let snapshotTime = NaN;
+const timestampLabels = Object.freeze({
+  market_updated: 'Market updated', provider_last_seen: 'Outcome last seen', bookmaker_updated: 'Bookmaker updated',
+});
 let page = 0;
 const marketLabel = key => marketLabels[key] || key || 'Unknown market';
 
@@ -112,8 +116,22 @@ function oddsRow(x, now) {
   price.className = 'price';
   price.textContent = (x.odds > 0 ? '+' : '') + x.odds;
   const updated = document.createElement('small');
-  updated.textContent = timeLabel(x.bookmaker_updated);
+  const seen = Date.parse(x.bookmaker_updated);
+  const clock = Object.hasOwn(timestampLabels, x.quote_timestamp_kind) ? timestampLabels[x.quote_timestamp_kind] : 'Timestamp basis unknown';
+  updated.textContent = Number.isFinite(seen) ? clock + ': ' + timeLabel(x.bookmaker_updated) : 'Time unavailable';
   price.append(updated);
+  const provenance = document.createElement('small');
+  const book = x.bookmaker === 'fanduel' ? 'FanDuel' : 'Book not reported';
+  provenance.textContent = book + ' · ' + (x.provider || 'Provider not reported');
+  price.append(provenance);
+  if (!Number.isFinite(start) || !Number.isFinite(seen) || seen > now + 300000 ||
+      now - seen > 86400000 || start <= now || !Number.isFinite(snapshotTime) ||
+      snapshotTime > now + 300000 || now - snapshotTime > 86400000) {
+    const historical = document.createElement('small');
+    historical.className = 'warn';
+    historical.textContent = 'Historical or freshness unknown';
+    price.append(historical);
+  }
   return row;
 }
 
@@ -157,18 +175,24 @@ async function load() {
     if (!response.ok) throw new Error('Snapshot unavailable');
     const body = await response.json();
     rows = Array.isArray(body.markets) ? body.markets.filter(row => row && Number.isFinite(row.odds)) : [];
-    $('updated').textContent = 'Feed checked: ' + timeLabel(body.updated_at);
+    snapshotTime = Date.parse(body.updated_at);
+    $('updated').textContent = 'Snapshot generated: ' + timeLabel(body.updated_at);
     const messages = {
       ok: rows.length ? 'Snapshot loaded' : 'The snapshot contains no usable prices.',
       not_configured: 'The odds feed is not connected yet.',
-      no_markets: 'FanDuel returned no props for the games checked.',
+      no_markets: 'No player prices are present in this snapshot. This does not establish market availability.',
     };
     status.textContent = messages[body.status] || 'The odds feed is currently unavailable.';
-    if (body.status === 'ok' && Number.isInteger(body.events_failed) && body.events_failed > 0) {
-      status.textContent += ' Some game prices could not be loaded.';
+    if (Number.isInteger(body.events_failed) && body.events_failed > 0) {
+      status.textContent += ' One or more game requests failed.';
+    }
+    if (body.provider_status && typeof body.provider_status === 'object') {
+      const sources = ['The Odds API', 'PropLine'].filter(name => Object.hasOwn(body.provider_status, name));
+      if (sources.length) status.textContent += ' ' + sources.map(name => name + ': ' + String(body.provider_status[name]).replaceAll('_', ' ')).join(' · ');
     }
   } catch {
     rows = [];
+    snapshotTime = NaN;
     $('updated').textContent = '';
     status.textContent = 'The published snapshot could not be loaded. Try refreshing.';
   } finally {
@@ -189,6 +213,8 @@ $('market').addEventListener('change', resetPage);
 $('previous').addEventListener('click', () => { page--; render(); });
 $('next').addEventListener('click', () => { page++; render(); });
 $('refresh').addEventListener('click', load);
+if (typeof window !== 'undefined') window.addEventListener('pageshow', render);
+if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 if ($('search-choice')) updateSearchChoices([], ["player","event"]);
 load();
 </script>

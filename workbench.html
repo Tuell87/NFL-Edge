@@ -18,11 +18,6 @@ select{min-height:44px} .card [hidden]{display:none}
 #slip-legs button{grid-column:2;grid-row:1/3;align-self:center;min-height:44px;background:#34485e}
 .slip-totals{display:grid;gap:8px}
 .slip-totals div{display:flex;justify-content:space-between;gap:8px}
-.likely-action{min-height:44px}
-.likely-action:disabled{opacity:.55;cursor:default}
-#likely-results h3{margin:0 0 8px}
-#likely-results ul{margin-bottom:0}
-#likely-results li+li{margin-top:6px}
 .slip-totals dd{margin:0;font-weight:700;color:#56e5b4}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body>
@@ -35,22 +30,9 @@ select{min-height:44px} .card [hidden]{display:none}
   <a href="./#rewards">Rewards</a>
 </nav>
 <main><a href="./">← NFL-Edge home</a><h1>Odds Workbench</h1>
-<section class="card" id="likely-parlays" aria-labelledby="likely-heading">
-  <h2 id="likely-heading">Most Likely Parlays</h2>
-  <label for="likely-game">Matchup</label>
-  <select id="likely-game"><option value="">All games with prices</option></select>
-  <label for="likely-legs">Legs per parlay</label>
-  <select id="likely-legs"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
-  <label for="likely-count">Number of parlays</label>
-  <select id="likely-count"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
-  <p class="muted small" id="likely-method">Ranks available game markets and player props by estimated chance. Same-game rankings use an independence score, since the feed does not supply joint probabilities or combined FanDuel odds.</p>
-  <button class="likely-action" type="button" id="likely-build" aria-describedby="likely-method" disabled>Build parlays</button>
-  <p id="likely-status" class="muted small" role="status">Loading published prices…</p>
-  <div id="likely-results"></div>
-</section>
 <section class="card" id="parlay-builder" aria-labelledby="slip-heading">
   <h2 id="slip-heading">Manual Parlay Builder</h2>
-  <p class="muted small">Add player props from the FanDuel snapshot or enter their odds manually. For a same-game parlay, enter FanDuel's combined price.</p>
+  <p class="muted small">Browse published individual prices or enter odds manually. No combination probability or combined price is inferred from individual legs.</p>
   <p id="slip-game-scope" hidden><span id="slip-game-name"></span> <button type="button" id="slip-clear-game">Show all games</button></p>
   <p><a href="./#odds">Anytime TD by Game</a></p>
   <label for="slip-player">Choose a player</label>
@@ -64,8 +46,8 @@ select{min-height:44px} .card [hidden]{display:none}
   <select id="slip-market"><option value="">All published player props</option><option value="player_anytime_td">Anytime touchdown</option></select>
   <label for="slip-quote">Published selection</label>
   <select id="slip-quote"><option value="">Choose a selection</option></select>
-  <p class="muted small" id="slip-feed" role="status">Loading FanDuel snapshot…</p>
-  <p class="muted small" id="slip-coverage" role="status" hidden>Some game prices could not be loaded.</p>
+  <p class="muted small" id="slip-feed" role="status">Loading published snapshot…</p>
+  <details id="slip-coverage-details"><summary id="slip-coverage" class="muted small" role="status">Coverage unknown</summary><p id="slip-coverage-body" class="muted small"></p></details>
   <button type="button" id="slip-add" disabled>Add selection</button>
   <details class="slip-manual" id="slip-manual">
     <summary>Enter a line manually</summary>
@@ -88,7 +70,7 @@ select{min-height:44px} .card [hidden]{display:none}
     <label for="slip-stake" id="slip-stake-label">Stake for this bet ($)</label>
     <input id="slip-stake" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" value="10">
     <div id="slip-combined" hidden>
-      <label for="slip-combined-price">Combined American odds from FanDuel</label>
+      <label for="slip-combined-price">Manually entered combined American odds</label>
       <input id="slip-combined-price" type="number" step="1" inputmode="numeric" placeholder="+650">
       <p id="slip-price-help" class="muted small"></p>
     </div>
@@ -411,6 +393,7 @@ $('slip-game-scope').hidden = !slipGameFilter;
 $('slip-game-name').textContent = slipGameFilter;
 if (location.hash === '#advanced-calculator') $('advanced-calculator').open = true;
 let publishedProps = [];
+let slipData = {};
 const marketLabels = {
  h2h: 'Moneyline',
  spreads: 'Spread',
@@ -433,16 +416,75 @@ const slipLabel = row => [row.player, slipMarket(row.market), row.market === 'pl
  .filter(value => value != null && value !== '').join(' · ');
 
 function slipTotals(legs, stake, separate, quotedPrice) {
- const knownGames = new Set(legs.map(leg => leg.game));
- const needsQuote = legs.length > 1 && (knownGames.has('') || knownGames.size < legs.length);
- const suppliedPrice = slipPriceValid(quotedPrice);
+ const needsQuote = legs.length > 1 && !separate;
  const risk = stake * (separate ? legs.length : 1);
- if (!separate && needsQuote && !suppliedPrice) return {risk, total: null, needsQuote};
+ if (!legs.length || (needsQuote && !slipPriceValid(quotedPrice))) return {risk, total:null, needsQuote};
  const payout = leg => Math.round(stake * slipDecimal(leg.price) * 100) / 100;
  const total = separate ? legs.reduce((sum, leg) => sum + payout(leg), 0)
-  : suppliedPrice && legs.length > 1 ? payout({price: quotedPrice})
-  : Math.round(stake * legs.reduce((product, leg) => product * slipDecimal(leg.price), 1) * 100) / 100;
- return {risk, total, needsQuote};
+   : needsQuote ? payout({price:quotedPrice}) : payout(legs[0]);
+ return {risk,total,needsQuote};
+}
+
+function quoteSource(row) {
+ const kind = {bookmaker_updated:'bookmaker update', market_updated:'market update',
+   provider_last_seen:'provider last seen'}[row.quote_timestamp_kind] || 'timestamp basis unverified';
+ const at = Date.parse(row.bookmaker_updated);
+ const local = Number.isFinite(at) ? new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'long'}).format(at) : '';
+ const book = row.bookmaker_title || row.bookmaker || row.sportsbook || 'unknown';
+ return 'Book: ' + (book === 'fanduel' ? 'FanDuel' : book)
+   + ' · Source: ' + (row.provider || 'unknown (legacy)')
+   + ' · ' + kind + ': ' + (Number.isFinite(at) ? local + ' (' + new Date(at).toISOString() + ')' : 'not supplied');
+}
+function publishedFresh(row, now = Date.now()) {
+ const kickoff = Date.parse(row.commence_time);
+ if (!slipFreshTimestamp(slipData.updated_at, now) || !(kickoff > now)
+     || !slipFreshTimestamp(row.bookmaker_updated, now)) return false;
+ const nameKey = value => String(value || '').toLowerCase().trim().replace(/\s+/g, ' ');
+ return !(Array.isArray(slipData.coverage) && slipData.coverage.some(entry =>
+   entry?.status === 'ambiguous_identity' && entry.provider === row.provider && entry.market === row.market
+   && nameKey(entry.event) === nameKey(row.event) && Math.abs(Date.parse(entry.commence_time) - kickoff) <= 1800000));
+}
+function oldLeg(leg, now) {
+ return (leg.kind === 'published' && !publishedFresh(leg.row, now))
+   || (leg.kind === 'linked' && ((leg.updated && !slipFreshTimestamp(leg.updated, now))
+       || (Number.isFinite(leg.kickoff) && leg.kickoff <= now)));
+}
+function renderCoverage() {
+ const output = $('slip-coverage');
+ const body = $('slip-coverage-body');
+ body.textContent = '';
+ if (slipData.updated_at && !slipFreshTimestamp(slipData.updated_at, Date.now())) {
+  output.textContent = 'Coverage unknown: snapshot is stale.';
+  body.textContent = 'Old records are not evidence that current prices are available.';
+  return;
+ }
+ if (!Array.isArray(slipData.coverage) || !slipData.coverage.length) {
+  output.textContent = 'Coverage unknown: this snapshot does not report provider and market coverage.';
+  return;
+ }
+ const market = $('slip-market').value;
+ const labels = {available:'quotes reported', no_quotes:'no quotes reported', outside_window:'outside provider window',
+  event_cap:'event cap', credit_limited:'credit limit', market_limited:'market limit',
+  not_configured:'not configured', failed:'failed', not_attempted:'not attempted',
+  fallback_not_needed:'fallback not needed', unsupported_market:'unsupported market', stale:'stale quote',
+  timestamp_unknown:'quote time unknown', ambiguous_identity:'ambiguous game identity'};
+ const entries = slipData.coverage.filter(r => typeof r?.event === 'string' && typeof r.market === 'string' &&
+   (!market || r.market === market) && (!slipGameFilter || (slipSearchKey(r.event) === slipSearchKey(slipGameFilter) &&
+   (!Number.isFinite(slipKickoffFilter) || Date.parse(r.commence_time) === slipKickoffFilter))));
+ if (!entries.length) {
+  output.textContent = 'Coverage unknown for this selection: no matching provider-market report.';
+  return;
+ }
+ const counts = new Map();
+ for (const r of entries) {
+  const label = (r.provider || 'Unknown provider') + ' / ' + slipMarket(r.market) + ': ' + (labels[r.status] || 'unknown');
+  counts.set(label, (counts.get(label) || 0) + 1);
+ }
+ const part = entries.some(r => r.status !== 'available' && r.status !== 'fallback_not_needed');
+ output.textContent = part ? 'Partial or unavailable coverage' : 'Reported coverage only';
+ const phrases = [...counts].map(([label,n]) => label + ' (' + n + ')');
+ body.textContent = 'Reported provider and market entries, not proof that every book or market is covered. '
+  + phrases.slice(0, 36).join(' · ') + (phrases.length > 36 ? ' … ' + (phrases.length - 36) + ' more groups.' : '');
 }
 
 function renderSlipTotals() {
@@ -454,22 +496,21 @@ function renderSlipTotals() {
  $('slip-mode').disabled = !multiple;
  $('slip-stake-label').textContent = multiple && separate ? 'Stake per selection ($)' : 'Stake for this bet ($)';
  $('slip-combined').hidden = !multiple || separate;
- const {risk, total, needsQuote} = slipTotals(slip, stake, separate, price);
- $('slip-price-help').textContent = needsQuote
-  ? 'Selections from the same game or with an unspecified matchup need the combined price shown in your FanDuel slip.'
-  : 'Optional. Enter FanDuel’s combined price to replace the estimate from the individual prices.';
+ const retained = slip.some(leg => oldLeg(leg, Date.now()));
+ const {risk, total} = slipTotals(slip, stake, separate, price);
+ $('slip-price-help').textContent = 'Required for any combined payout. Enter the exact combined price for these selections yourself; the individual prices cannot establish it.';
  const validStake = Number.isFinite(stake) && stake >= .01 && stake <= 1000000;
  const priceError = multiple && !separate && $('slip-combined-price').value !== '' && !slipPriceValid(price);
- const hasPayout = validStake && !priceError && total !== null && Number.isFinite(total);
+ const hasPayout = validStake && !retained && !priceError && total !== null && Number.isFinite(total);
  $('slip-risk').textContent = validStake ? fmt(risk) : '—';
  $('slip-return').textContent = hasPayout ? fmt(total) : '—';
  $('slip-profit').textContent = hasPayout ? fmt(total - risk) : '—';
  $('slip-result').textContent = !validStake ? 'Enter a stake from $0.01 to $1,000,000.'
+  : retained ? 'A retained price has aged or the game started. Remove it and choose a newer quote or enter a verified price manually.'
   : priceError ? 'Enter valid combined American odds.'
   : multiple && separate ? 'Each selection settles separately. The totals above assume every selection wins.'
-  : multiple && total === null ? 'Enter FanDuel’s combined price to calculate the payout.'
-  : multiple && !slipPriceValid(price) ? 'Estimated from individual prices. Every leg must win for this payout.'
-  : multiple ? 'Based on the combined price you entered. Every leg must win for this payout.'
+  : multiple && total === null ? 'Enter the exact combined price yourself to calculate the payout.'
+  : multiple ? 'Illustrative payout from your manual combined input. This page cannot verify that price or a joint probability.'
   : 'Total payout includes the original stake.';
 }
 
@@ -483,7 +524,7 @@ function renderSlip() {
   title.textContent = leg.label + ' · ' + slipAmerican(leg.price);
   const details = document.createElement('span');
   details.className = 'muted small';
-  details.textContent = leg.source;
+  details.textContent = (oldLeg(leg, Date.now()) ? 'Retained old price · ' : '') + leg.source;
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.textContent = 'Remove';
@@ -536,7 +577,7 @@ function renderSlipPlayers() {
  picker.value = players.some(name => slipSearchKey(name) === selected) ? selected : '';
 }
 
-function filterSlipProps() {
+function filterSlipProps(options = {}) {
  const selected = $('slip-quote').value;
  const query = slipSearchKey($('slip-search').value.trim()).split(/\s+/);
  const market = $('slip-market').value;
@@ -544,27 +585,29 @@ function filterSlipProps() {
  const matching = publishedProps.flatMap((row, index) => {
   const label = slipLabel(row) + ' · ' + row.event;
   const gameMatches = !slipGameFilter || (slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
-   && (!Number.isFinite(slipKickoffFilter) || Math.abs(Date.parse(row.commence_time) - slipKickoffFilter) <= 30 * 60 * 1000));
-  return gameMatches && (!player || slipSearchKey(row.player.trim()) === player) && (!market || market === row.market) && query.every(word => slipSearchKey(label).includes(word))
-   ? [new Option(label + ' · ' + slipAmerican(row.odds), String(index))] : [];
+   && (!Number.isFinite(slipKickoffFilter) || Date.parse(row.commence_time) === slipKickoffFilter));
+  return publishedFresh(row) && gameMatches && (!player || slipSearchKey(row.player.trim()) === player) && (!market || market === row.market) && query.every(word => slipSearchKey(label).includes(word))
+   ? [new Option(label + ' · ' + slipAmerican(row.odds) + ' · ' + quoteSource(row), String(index))] : [];
  });
+ renderCoverage();
  $('slip-quote').replaceChildren(new Option('Choose a selection', ''), ...matching);
  $('slip-quote').value = matching.some(option => option.value === selected) ? selected
-  : matching.length === 1 ? matching[0].value : '';
+  : selected === '' && !options.preserveBlank && matching.length === 1 ? matching[0].value : '';
  $('slip-add').disabled = $('slip-quote').value === '';
  if (publishedProps.length) {
   $('slip-feed').textContent = matching.length
-   ? matching.length + ' matching published prices. Verify the price in FanDuel before using it.'
-   : 'No matching prices in the snapshot. You can enter a line manually.';
+   ? matching.length + ' matching published prices. Historical snapshots are not executable quotes.'
+   : 'No current matching prices in the snapshot. You can enter a line manually.';
  }
 }
 
 async function loadSlipProps() {
  try {
   const data = await playerFeed('odds');
+  slipData = data;
+  renderCoverage();
   const now = Date.now();
   if (data.status !== 'ok' || !slipFreshTimestamp(data.updated_at, now)) throw new Error('Snapshot unavailable or stale');
-  $('slip-coverage').hidden = !(Number.isInteger(data.events_failed) && data.events_failed > 0);
   publishedProps = (Array.isArray(data.markets) ? data.markets : [])
    .filter(row => typeof row?.market === 'string' && row.market.startsWith('player_')
     && (row.market !== slipTdMarket || String(row.side ?? '').trim().toLowerCase() === 'yes')
@@ -578,7 +621,8 @@ async function loadSlipProps() {
   renderSlipPlayers();
   filterSlipProps();
  } catch {
-  $('slip-feed').textContent = 'Current FanDuel snapshot prices are unavailable. Enter a line manually.';
+  renderCoverage();
+  $('slip-feed').textContent = 'Current snapshot prices are unavailable. Enter a line manually.';
  } finally {
   if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
  }
@@ -612,14 +656,14 @@ $('slip-add').addEventListener('click', () => {
  if (value === '') return;
  const row = publishedProps[Number(value)];
  const now = Date.now();
- if (Date.parse(row.commence_time) <= now || !slipFreshTimestamp(row.bookmaker_updated, now)) {
+ if (!row || !publishedFresh(row, now)) {
   $('slip-error').textContent = 'This snapshot price is out of date. Refresh the page for current selections.';
   return;
  }
  const label = slipLabel(row);
  const game = row.event + '|' + new Date(row.commence_time).toISOString();
  addSlipLeg({label, game, key: slipKey(row, game), price: row.odds,
-  source: row.event + (row.provider === 'PropLine' ? ' · FanDuel via PropLine · ' : ' · FanDuel snapshot · ') + new Date(row.bookmaker_updated).toLocaleString()});
+  kind: 'published', row, source: row.event + ' · ' + quoteSource(row)});
 });
 $('slip-add-manual').addEventListener('click', () => {
  const label = $('slip-manual-name').value.trim();
@@ -633,8 +677,13 @@ $('slip-add-manual').addEventListener('click', () => {
   $('slip-manual-price').value = '';
  }
 });
-for (const id of ['slip-stake', 'slip-combined-price']) $(id).addEventListener('input', renderSlipTotals);
-$('slip-mode').addEventListener('change', renderSlipTotals);
+for (const id of ['slip-stake', 'slip-combined-price']) $(id).addEventListener('input', renderSlip);
+$('slip-mode').addEventListener('change', renderSlip);
+function checkWorkbenchAge() { filterSlipProps({preserveBlank:true}); renderSlip(); }
+window.addEventListener('pageshow', checkWorkbenchAge);
+window.addEventListener('focus', checkWorkbenchAge);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWorkbenchAge(); });
+setInterval(checkWorkbenchAge, 60000);
 if (selection && slipPriceValid(price)) {
  let game = '';
  const kickoff = Date.parse(params.get('kickoff'));
@@ -648,8 +697,8 @@ if (selection && slipPriceValid(price)) {
   $('slip-error').textContent = 'The linked price is out of date or the game has started. Choose a current price below.';
  } else {
   addSlipLeg({label, game, key: game && prop.market ? slipKey(prop, game) : selection + '|' + game,
-   price, source: updated !== null ? event + ' · FanDuel snapshot · ' + new Date(updated).toLocaleString()
-    : 'Prefilled price · verify in FanDuel'});
+   price, kind: 'linked', updated, kickoff, source: updated !== null ? event + ' · Linked, unverified input · ' + new Date(updated).toISOString()
+    : 'Linked, unverified input · no source timestamp'});
  }
  if (event && !slipGameFilter) {
   slipGameFilter = event;
@@ -658,171 +707,9 @@ if (selection && slipPriceValid(price)) {
   $('slip-game-name').textContent = event;
  }
 }
-const likelyGameKey = row => JSON.stringify([slipSearchKey(row.event.trim()), Date.parse(row.commence_time)]);
-const likelyPlayerKey = row => slipSearchKey(row.player.trim().replace(/\s+/g, ' '));
 
-function likelyGameKeys(rows) {
- const byMatchup = new Map();
- for (const row of rows) {
-  const matchup = slipSearchKey(row.event.trim());
-  if (!byMatchup.has(matchup)) byMatchup.set(matchup, new Map());
-  byMatchup.get(matchup).set(Date.parse(row.commence_time), likelyGameKey(row));
- }
- return new Map([...byMatchup].map(([matchup, times]) => [matchup, [...times]]));
-}
-
-function likelyCandidates(data, now) {
- if (!slipFreshTimestamp(data.updated_at, now)) return [];
- const selections = new Map();
- const prices = Array.isArray(data.markets) ? data.markets : [];
- const gamePrices = (Array.isArray(data.game_markets) ? data.game_markets : []).filter(row => typeof row?.event === 'string');
- const gameKeys = likelyGameKeys(gamePrices);
- for (const row of [...prices, ...gamePrices]) {
-  if (typeof row?.market !== 'string' || typeof row.player !== 'string' || typeof row.side !== 'string'
-   || typeof row.event !== 'string' || !row.event.trim() || !slipPriceValid(row.odds)
-   || !(Date.parse(row.commence_time) > now) || !slipFreshTimestamp(row.bookmaker_updated, now)) continue;
-  const side = row.side.trim().toLowerCase();
-  if (row.market.startsWith('player_')) {
-   if (!row.player.trim() || (row.market === slipTdMarket ? side !== 'yes' : !['over', 'under'].includes(side))) continue;
-  } else if (!['h2h', 'spreads', 'totals'].includes(row.market) || !side) continue;
-  if (!['h2h', slipTdMarket].includes(row.market) && !Number.isFinite(row.line)) continue;
-  const nearby = (gameKeys.get(slipSearchKey(row.event.trim())) ?? []).filter(([start]) =>
-   Math.abs(start - Date.parse(row.commence_time)) <= 1800000);
-  const game = nearby.length === 1 ? nearby[0][1] : likelyGameKey(row);
-  const identity = JSON.stringify([game, row.market, likelyPlayerKey(row), side, row.line ?? null]);
-  const time = Date.parse(row.bookmaker_updated);
-  const prior = selections.get(identity);
-  if (!prior || time > prior.time) selections.set(identity, {row, game, time, conflict: false});
-  else if (time === prior.time && prior.row.odds !== row.odds) prior.conflict = true;
- }
-
- const quotes = [...selections.values()].filter(quote => !quote.conflict);
- const pairs = new Map();
- for (const quote of quotes) {
-  const {row, game} = quote;
-  const line = row.market === 'spreads' ? Math.abs(row.line) : row.line ?? null;
-  const group = JSON.stringify([game, row.market, likelyPlayerKey(row), line]);
-  if (!pairs.has(group)) pairs.set(group, []);
-  pairs.get(group).push(row);
-  quote.pair = pairs.get(group);
- }
- return quotes.map(({row, game, pair}) => {
-  const implied = 1 / slipDecimal(row.odds);
-  const other = pair.find(candidate => candidate.side.toLowerCase() !== row.side.toLowerCase());
-  const paired = pair.length === 2 && other && (row.market !== 'spreads' || other.line === -row.line);
-  const consensus = row.td_consensus;
-  const chance = row.market === slipTdMarket && consensus?.books >= 2 && consensus.chance > 0 && consensus.chance < 1
-   ? consensus.chance : paired ? implied / (implied + 1 / slipDecimal(other.odds)) : implied;
-  return {row, game, chance, label: slipLabel(row)};
- }).sort((a, b) => b.chance - a.chance || a.label.localeCompare(b.label) || a.game.localeCompare(b.game));
-}
-
-function likelyCompatible(a, b) {
- if (a.game !== b.game) return true;
- const left = a.row;
- const right = b.row;
- if (left.market === right.market && likelyPlayerKey(left) === likelyPlayerKey(right)) return false;
- const moneyline = left.market === 'h2h' ? left : right.market === 'h2h' ? right : null;
- const spread = left.market === 'spreads' ? left : right.market === 'spreads' ? right : null;
- if (moneyline && spread) return moneyline.side !== spread.side && spread.line > 0;
- return true;
-}
-
-function likelyTickets(candidates, legs, count) {
- const tickets = [];
- let remaining = 150000;
- const chosen = [];
- function search(start, chance) {
-  const needed = legs - chosen.length;
-  if (needed === 0) {
-   const ticket = {legs: [...chosen], chance};
-   const index = tickets.findIndex(existing => chance > existing.chance);
-   if (index < 0) tickets.push(ticket);
-   else tickets.splice(index, 0, ticket);
-   if (tickets.length > count) tickets.pop();
-   return;
-  }
-  for (let i = start; i <= candidates.length - needed; i++) {
-   if (--remaining <= 0) return;
-   let bound = chance;
-   for (let offset = 0; offset < needed; offset++) bound *= candidates[i + offset].chance;
-   if (tickets.length === count && bound <= tickets.at(-1).chance) return;
-   const candidate = candidates[i];
-   if (!chosen.every(leg => likelyCompatible(leg, candidate))) continue;
-   chosen.push(candidate);
-   search(i + 1, chance * candidate.chance);
-   chosen.pop();
-   if (remaining <= 0) return;
-  }
- }
- search(0, 1);
- return {tickets, limited: remaining <= 0};
-}
-
-let likelyData = {};
-function loadLikelyOdds(data) {
- likelyData = data;
- const candidates = likelyCandidates(data, Date.now());
- const games = new Map(candidates.map(({game, row}) => [game, row]));
- const picker = $('likely-game');
- const rows = [...games.entries()].sort((a, b) => Date.parse(a[1].commence_time) - Date.parse(b[1].commence_time));
- picker.replaceChildren(new Option('All games with prices', ''), ...rows.map(([key, row]) =>
-  new Option(row.event + ' · ' + new Date(row.commence_time).toLocaleString(), key)));
- const matched = rows.find(([, row]) => slipGameFilter && slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
-  && (!Number.isFinite(slipKickoffFilter) || Math.abs(Date.parse(row.commence_time) - slipKickoffFilter) <= 1800000));
- if (matched) picker.value = matched[0];
- if (slipGameFilter) {
-  const key = matched?.[0] || 'unpriced';
-  if (!matched) picker.add(new Option(slipGameFilter + ' · No current prices', key));
-  picker.value = key;
- }
- $('likely-build').disabled = !candidates.length;
- $('likely-status').textContent = candidates.length
-  ? 'Choose a matchup for a same-game parlay, or use all games with prices.'
-  : 'No fresh prices are available. You can enter prices in the manual builder below.';
-}
-
-function renderLikelyTickets() {
- const game = $('likely-game').value;
- const legs = Number($('likely-legs').value);
- const count = Number($('likely-count').value);
- const candidates = likelyCandidates(likelyData, Date.now()).filter(candidate => !game || candidate.game === game);
- const {tickets, limited} = likelyTickets(candidates, legs, count);
- const root = $('likely-results');
- root.replaceChildren();
- $('likely-status').textContent = !tickets.length ? 'No compatible ' + legs + '-leg parlays in the available prices.'
-  : 'Found ' + tickets.length + ' of ' + count + ' requested parlays.' + (limited ? ' Search limit reached.' : '');
- for (const [index, ticket] of tickets.entries()) {
-  const sameGame = new Set(ticket.legs.map(leg => leg.game)).size === 1;
-  const dependent = new Set(ticket.legs.map(leg => leg.game)).size < legs;
-  const card = document.createElement('article');
-  card.className = 'card';
-  const title = document.createElement('h3');
-  title.textContent = (sameGame ? 'Same-game parlay ' : 'Parlay ') + (index + 1);
-  const odds = document.createElement('p');
-  const equivalent = ticket.chance > .5 ? -100 * ticket.chance / (1 - ticket.chance) : 100 * (1 - ticket.chance) / ticket.chance;
-  const benchmark = Number.isSafeInteger(Math.round(equivalent))
-   ? ' · ' + slipAmerican(Math.round(equivalent)) + ' equivalent odds' : '';
-  odds.textContent = (dependent ? 'Independence score ' : 'Estimated hit chance ') + (ticket.chance * 100).toFixed(1) + '%'
-   + benchmark + (dependent ? ' · Combined FanDuel price unavailable' : '');
-  const list = document.createElement('ul');
-  for (const leg of ticket.legs) {
-   const item = document.createElement('li');
-   item.textContent = leg.label + ' · ' + slipAmerican(leg.row.odds) + ' · ' + leg.row.event;
-   list.append(item);
-  }
-  card.append(title, odds, list);
-  root.append(card);
- }
-}
-$('likely-build').addEventListener('click', renderLikelyTickets);
-for (const id of ['likely-game', 'likely-legs', 'likely-count']) $(id).addEventListener('change', () => {
- $('likely-results').replaceChildren();
- $('likely-status').textContent = 'Build parlays with these settings.';
-});
 renderSlip();
 loadSlipProps();
-playerFeed('odds').then(loadLikelyOdds).catch(() => loadLikelyOdds({}));
 playerFeed('rosters').then(data => {
  slipRoster = Array.isArray(data.teams) ? data.teams : [];
  renderSlipPlayers();

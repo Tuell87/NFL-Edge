@@ -49,3 +49,26 @@
     color: #fff;
   }
 }
+
+
+/* Compact matchup summaries; the linked controls remain reachable on touch and with a keyboard. */
+.game-day-grid { display: grid; gap: 8px; margin-top: 10px; }
+.game-day-grid[hidden] { display: none; }
+.game-day-grid section { min-width: 0; margin: 0; padding: 10px 12px; }
+.game-day-grid p, .game-day-grid li { font-size: .9rem; overflow-wrap: anywhere; }
+.game-day-list { margin: 4px 0; padding-inline-start: 19px; }
+.game-day-list:empty { display: none; }
+.game-day-list li { padding-block: 2px; }
+.game-day-source { display: block; font-size: .74rem; }
+.game-day-link[hidden] { display: none; }
+.game-day-link { display: inline-flex; min-height: 44px; max-width: 100%; align-items: center; overflow-wrap: anywhere; }
+.game-day-grid summary { min-height: 44px; box-sizing: border-box; align-content: center; padding-block: 0; }
+.game-day-link:focus-visible, .game-day-grid summary:focus-visible,
+.mobile-sections a:focus-visible, .game-link:focus-visible {
+  outline: 3px solid #55e5b3;
+  outline-offset: 2px;
+}
+@media (min-width: 601px) {
+  .game-day-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .game-day-grid #usage { grid-column: 1 / -1; }
+}

@@ -64,7 +64,7 @@ def build(games, players, now, rosters=None):
                             "sample_quality": player.get("sample_quality", "unavailable"),
                             "sample_quality_reasons": player.get("sample_quality_reasons", []),
                             "opponent": game["away"] if team == game["home"] else game["home"],
-                            "game_start": game["start"],
+                            "game_start": game["start"], "event_id": str(game["id"] or ""),
                             "roster_listing": ("listed" if player_id in roster_index[team]
                                                else "not_found_in_snapshot") if team in roster_index
                                               else "unavailable",
