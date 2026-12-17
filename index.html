@@ -14,23 +14,22 @@
 #reward-more{margin-top:8px}
 html:not(.weekly-td-page) #weekly-td-status, html:not(.weekly-td-page) #weekly-td-games{display:none}
 html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :not(#weekly-td){display:none}
+.more-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}.more-links a[aria-current]{font-weight:800}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body><main><header><h1>NFL <span>EDGE</span></h1><span class="pill">Game Day</span></header>
-<p class="muted">NFL game results and FanDuel odds snapshots. Prices are not guaranteed current. Independent player predictions are still in development.</p>
+
 <nav class="tabs mobile-tabs" role="tablist" aria-label="Main site sections">
 <button class="tab" type="button" role="tab" id="tab-games" aria-controls="panel-games" aria-selected="true" tabindex="0" data-tab="games">Games</button>
 <button class="tab" type="button" role="tab" id="tab-players" aria-controls="panel-players" aria-selected="false" tabindex="-1" data-tab="players">Players</button>
-<button class="tab" type="button" role="tab" id="tab-odds" aria-controls="panel-odds" aria-selected="false" tabindex="-1" data-tab="odds">Odds & Tools</button>
-<button class="tab" type="button" role="tab" id="tab-research" aria-controls="panel-research" aria-selected="false" tabindex="-1" data-tab="research">Research</button>
-<button class="tab" type="button" role="tab" id="tab-project" aria-controls="panel-project" aria-selected="false" tabindex="-1" data-tab="project">Project</button>
-<button class="tab" type="button" role="tab" id="tab-rewards" aria-controls="panel-rewards" aria-selected="false" tabindex="-1" data-tab="rewards">Rewards</button>
+<button class="tab" type="button" role="tab" id="tab-odds" aria-controls="panel-odds" aria-selected="false" tabindex="-1" data-tab="odds">Workbench</button>
+<button class="tab" type="button" role="tab" id="tab-more" aria-controls="panel-more" aria-selected="false" tabindex="-1" data-tab="more">More</button>
 </nav>
 <section class="tab-panel" role="tabpanel" id="panel-games" aria-labelledby="tab-games">
-<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Odds Workbench</strong><span>Browse published prices and calculate payouts</span></a><a class="quick-link" href="./#odds"><strong>Anytime TD by Game</strong><span>Choose a matchup and see available prices</span></a></div>
-<section class="panel"><div class="row"><h2>NFL Games</h2><button id="refresh" type="button">Refresh</button></div><p id="games-status" class="muted" role="status">Loading game schedule…</p><p id="games-time" class="small muted"></p><div class="game-filters" role="group" aria-label="Game status filter"><button class="game-filter" type="button" data-filter="all" aria-pressed="true">All</button><button class="game-filter" type="button" data-filter="scheduled" aria-pressed="false">Upcoming</button><button class="game-filter" type="button" data-filter="live" aria-pressed="false">Live</button><button class="game-filter" type="button" data-filter="final" aria-pressed="false">Final</button></div><div id="games"></div></section>
+
+<section class="panel"><div class="row"><h2>Games</h2><button id="refresh" type="button">Refresh</button></div><p class="compact-note">Open a game for player usage, injury notes and published prices.</p><p id="games-status" class="muted" role="status">Loading game schedule…</p><p id="games-time" class="small muted"></p><div class="game-filters" role="group" aria-label="Game status filter"><button class="game-filter" type="button" data-filter="all" aria-pressed="true">All</button><button class="game-filter" type="button" data-filter="scheduled" aria-pressed="false">Upcoming</button><button class="game-filter" type="button" data-filter="live" aria-pressed="false">Live</button><button class="game-filter" type="button" data-filter="final" aria-pressed="false">Final</button></div><div id="games"></div></section>
 <p class="compact-note">ESPN scoreboard snapshot. Scores and start times may change between refreshes.</p></section>
 <section class="tab-panel" role="tabpanel" id="panel-players" aria-labelledby="tab-players" hidden>
-<h2>Player Research</h2><p class="compact-note">Search recent box scores or historical results, or inspect upcoming opponent pairings. Player availability remains unverified.</p>
+<h2>Players</h2><p class="compact-note">Look up a player’s reported stats. These are not projections or active status.</p>
 <div class="quick-links"><a class="quick-link" href="./players.html"><strong>Recent Player Statistics</strong><span>Search latest completed-game stats</span></a><a class="quick-link" href="./history.html"><strong>Historical Player Game Logs</strong><span>Search historical games by player or team</span></a><a class="quick-link" href="./matchups.html"><strong>Upcoming Matchup Readiness</strong><span>Upcoming opponent pairings · no picks</span></a><a class="quick-link" href="./compare.html"><strong>Historical Prop Comparison</strong><span>Historical lines vs past yardage</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-odds" aria-labelledby="tab-odds" hidden>
 <h2>Odds &amp; Tools</h2>
@@ -51,14 +50,16 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <div id="weekly-td-games"></div>
 </section>
 <div class="quick-links"><a class="quick-link" href="./odds.html"><strong>FanDuel Player Odds</strong><span><span id="odds-summary">Checking published odds…</span></span></a><a class="quick-link" href="./workbench.html#advanced-calculator"><strong>Single-Bet Calculator</strong><span>Break-even price and manual EV</span></a><a class="quick-link" href="./market.html"><strong>Two-Way Market Comparison</strong><span>Over/under prices and estimated vig</span></a><a class="quick-link" href="./market-audit.html"><strong>FanDuel Line Research</strong><span>Why market comparisons qualify or fail</span></a></div></section>
-<section class="tab-panel" role="tabpanel" id="panel-research" aria-labelledby="tab-research" hidden>
+<section class="tab-panel" role="tabpanel" id="panel-more" aria-labelledby="tab-more" hidden>
+<h2>More</h2><nav class="game-filters more-links" aria-label="More tools"><a href="#research">Research</a><a href="#project">Project &amp; help</a><a href="#rewards">Rewards</a></nav>
+<section id="panel-research" aria-label="Research" hidden>
 <section class="panel"><h2>Model Research Readiness</h2><p id="research-status" class="muted" role="status">Checking research coverage…</p><p id="research-detail" class="small muted"></p><p class="small notice">Research only. Injuries and game-day active status are not verified.</p></section>
 <h3 class="section-heading">Model validation</h3><div class="quick-links"><a class="quick-link" href="./scorecard.html"><strong>Forecast Scorecard</strong><span>See what was issued, priced, matched, and graded</span></a><a class="quick-link" href="./opponent-seasons.html"><strong>Season-Separated Model Test</strong><span>Frozen pre-season estimates · earlier seasons only</span></a><a class="quick-link" href="./opponent-rolling.html"><strong>Rolling Model Validation</strong><span>Three later-date windows · opponent adjustments research</span></a><a class="quick-link" href="./opponent-holdout.html"><strong>Opponent Holdout Test</strong><span>Later-date paired model comparison · research only</span></a><a class="quick-link" href="./probabilities.html"><strong>Probability Validation Lab</strong><span>Walk-forward Brier score · experimental, not picks</span></a><a class="quick-link" href="./opponent-evaluation.html"><strong>Opponent Adjustment Test</strong><span>Paired walk-forward yardage MAE · research only</span></a></div>
 <h3 class="section-heading">Data quality</h3><div class="quick-links"><a class="quick-link" href="./feed-integrity.html"><strong>Feed Integrity</strong><span>Historical, schedule and roster data consistency</span></a><a class="quick-link" href="./roster-quality.html"><strong>Roster Coverage</strong><span>ESPN athlete ID matching · not active status</span></a><a class="quick-link" href="./history-quality.html"><strong>Data Quality</strong><span>ESPN history coverage and missing box scores</span></a></div></section>
-<section class="tab-panel" role="tabpanel" id="panel-project" aria-labelledby="tab-project" hidden>
+<section id="panel-project" aria-label="Project and help" hidden>
 <h2>Project & Help</h2><div class="quick-links"><a class="quick-link" href="./dashboard.html"><strong>Project Command Center</strong><span>Current GitHub PRs · CI and deployments · research status</span></a><a class="quick-link" href="./legacy-demo.html"><strong>Touchdown Probability Lab</strong><span>Educational simulation · not live odds</span></a><a class="quick-link" href="https://github.com/Tuell87/NFL-Edge/blob/main/NFL-EDGE-PROJECT-TRACKER.md"><strong>Engineering Tracker</strong><span>Open priorities and architecture</span></a><a class="quick-link" href="https://github.com/Tuell87/NFL-Edge/blob/main/PROJECT-AUDIT-2026-11-23.md"><strong>Project Audit</strong><span>Fixed issues and review decisions</span></a></div>
 <details class="panel"><summary>How to use NFL Edge</summary><p class="compact-note">Scores come from ESPN's public scoreboard. Odds come from separate FanDuel snapshots; individual rows identify their provider when known. Timestamps describe feed collection, not a guarantee that prices are unchanged. Manual EV tools require your own estimates.</p></details></section>
-<section class="tab-panel" role="tabpanel" id="panel-rewards" aria-labelledby="tab-rewards" hidden>
+<section id="panel-rewards" aria-label="Rewards" hidden>
 <h2>FanDuel Rewards</h2>
 <p class="compact-note">Enter an offer from your FanDuel Rewards Hub. Confirm its exact terms and current price in FanDuel before using it.</p>
 <div class="panel reward-form">
@@ -94,6 +95,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <p id="reward-example" role="status"></p>
 </section>
 </section>
+</section>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -111,7 +113,8 @@ if (weeklyTdPage) {
  $('weekly-td-back').hidden = false;
  $('weekly-td-open').hidden = true;
 }
-const TAB_IDS=['games','players','odds','research','project','rewards'];
+const TAB_IDS=['games','players','odds','more'];
+const MORE_IDS=['research','project','rewards'];
 const GAME_RETURN_KEY = 'nfl-edge:games-return:v1';
 const GAME_FILTERS = ['all', 'scheduled', 'live', 'final'];
 let currentGames=[],gameFilter='all';
@@ -160,7 +163,14 @@ function restoreGameReturn() {
   }
  });
 }
-function selectTab(name,updateHash=true){if(!TAB_IDS.includes(name))name='games';for(const id of TAB_IDS){const active=id===name,tab=$('tab-'+id),panel=$('panel-'+id);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;panel.hidden=!active;}if(updateHash&&location.hash!=='#'+name)history.replaceState(null,'','#'+name);}
+function selectTab(name,updateHash=true){
+ const sub=MORE_IDS.includes(name)?name:null;
+ const primary=sub?'more':TAB_IDS.includes(name)?name:'games';
+ for(const id of TAB_IDS){const active=id===primary,tab=$('tab-'+id),panel=$('panel-'+id);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;panel.hidden=!active;}
+ for(const id of MORE_IDS){$('panel-'+id).hidden=id!==sub;const link=document.querySelector('.more-links a[href="#'+id+'"]');if(id===sub)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current');}
+ const hash='#'+(sub||primary);
+ if(updateHash&&location.hash!==hash)history.replaceState(null,'',hash);
+}
 for(const tab of document.querySelectorAll('[data-tab]')){tab.addEventListener('click',()=>selectTab(tab.dataset.tab));tab.addEventListener('keydown',e=>{if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;e.preventDefault();const i=TAB_IDS.indexOf(tab.dataset.tab);const next=e.key==='Home'?0:e.key==='End'?TAB_IDS.length-1:(i+(e.key==='ArrowRight'?1:-1)+TAB_IDS.length)%TAB_IDS.length;selectTab(TAB_IDS[next]);$('tab-'+TAB_IDS[next]).focus();});}
 window.addEventListener('hashchange',()=>selectTab(location.hash.slice(1),false));
 selectTab(weeklyTdPage ? 'odds' : location.hash.slice(1),false);
