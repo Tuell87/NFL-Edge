@@ -12,7 +12,7 @@ const game = {id: '123', start: future, away:{name:'Away'}, home:{name:'Home'}};
 function elements() {
   const map = new Map();
   function createElement(tag) {
-    return {tag, children:[], hidden:false, textContent:'', append(...value) {this.children.push(...value)}, replaceChildren(...value) {this.children=value}};
+    return {tag, children:[], hidden:false, textContent:'', append(...value) {this.children.push(...value)}, replaceChildren(...value) {this.children=value}, setAttribute() {}};
   }
   const document = {createElement, getElementById(id) {
     if (!map.has(id)) map.set(id, createElement('mock'));
@@ -54,6 +54,10 @@ test('ESPN context explicitly avoids assuming game-day active or expected touche
   assert.doesNotMatch(get('injury-notes').children.map(e=>e.textContent).join(' '), /Alex Doe/);
   assert.match(get('injury-notes').children[0].textContent, /Jordan Sample.*Questionable/);
   assert.match(get('recent-usage').children[0].textContent, /Alex Doe.*5 sampled/);
+  const meter=get('recent-usage').children[0].children[0];
+  assert.equal(meter.tag, 'meter');
+  assert.ok(Number.isFinite(meter.value) && meter.max >= meter.value);
+  assert.match(get('usage-status').textContent, /not a projection/);
 });
 
 test('expired or failed context is shown unavailable, not active', async () => {

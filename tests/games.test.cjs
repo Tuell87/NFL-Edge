@@ -5,7 +5,7 @@ test('scoreboard snapshot fetch',()=>assert.match(html,/data\/games\.json/));
 test('odds snapshot fetch',()=>assert.match(html,/data\/odds\.json/));
 test('honest forecast status',()=>assert.match(html,/Independent player predictions are still in development/));
 test('text-only safe rendering',()=>assert.doesNotMatch(html,/innerHTML/));
-test('game day is default home',()=>assert.match(index,/NFL Games/));
+test('game day is default home',()=>assert.match(index,/id="panel-games"[\s\S]*?<h2>Games<\/h2>/));
 test('scoreboard job',()=>assert.match(workflow,/python3 scripts\/fetch_games\.py/));
 test('scoreboard published',()=>assert.match(workflow,/cp data\/games\.json _site\/data\/games\.json/));
 

@@ -24,6 +24,7 @@
     overflow: visible;
   }
 
+  .tabs.mobile-tabs, .mobile-sections.compact-sections { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .mobile-tabs .tab, .mobile-sections a { overflow-wrap: anywhere; }
 
   .mobile-sections a,

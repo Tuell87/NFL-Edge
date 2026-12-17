@@ -5,12 +5,12 @@ const home=fs.readFileSync('index.html','utf8');
 const matchups=fs.readFileSync('matchups.html','utf8');
 const players=fs.readFileSync('players.html','utf8');
 const history=fs.readFileSync('history.html','utf8');
-test('six mobile sections use accessible tab and panel semantics',()=>{
- for(const id of ['games','players','odds','research','project','rewards']){
+test('four mobile sections use accessible tab and panel semantics',()=>{
+ for(const id of ['games','players','odds','more']){
   assert.match(home,new RegExp('role="tab" id="tab-'+id+'" aria-controls="panel-'+id+'"'));
   assert.match(home,new RegExp('role="tabpanel" id="panel-'+id+'" aria-labelledby="tab-'+id+'"'));
  }
- assert.equal((home.match(/role="tab" id=/g)||[]).length,6);
+ assert.equal((home.match(/role="tab" id=/g)||[]).length,4);
  assert.match(home,/overflow-x:auto/);
 });
 test('tab selection supports direct links, keyboard and hidden panels',()=>{
@@ -41,7 +41,7 @@ test('player and historical pages return to main navigation tabs',()=>{
  assert.match(players,/href="\.\/#players"/);
  assert.match(history,/href="\.\/#players"/);
 });
-test('recent player statistics provides all six section links in order',()=>{
+test('recent player statistics provides all four section links in order',()=>{
  const nav=players.match(/<nav class="section-nav"[^>]*>([\s\S]*?)<\/nav>/);
  assert.ok(nav);
  const links=[...nav[1].matchAll(/href="\.\/#([^"]+)"/g)].map(match=>match[1]);
@@ -96,4 +96,13 @@ test('matchup pagination can reach records beyond the old 60-row cap', async () 
  elements.search.handlers.input();
  assert.equal(elements.status.textContent, 'Showing 1–1 of 1 matching records');
  assert.equal(elements.pagination.hidden, true);
+});
+
+test('More keeps direct links to all legacy sections',()=>{
+ for(const id of ['research','project','rewards']){
+  assert.ok(home.includes('href="#'+id+'"'));
+  assert.ok(home.includes('id="panel-'+id+'"'));
+ }
+ assert.match(home,/const primary=sub\?'more'/);
+ assert.match(home,/hidden=id!==sub/);
 });

@@ -18,17 +18,16 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
 .team-stat-scroll{overflow:auto}
 .team-stat-scroll table{width:100%;border-collapse:collapse}
 .team-stat-scroll th,.team-stat-scroll td{text-align:left;padding:8px;border-bottom:1px solid #34485e}
+#usage meter{display:block;width:min(100%,12rem);height:.65rem;margin:.15rem 0 .3rem;accent-color:#55e5b3}
 </style>
 <link rel="stylesheet" href="./mobile-navigation.css">
 </head>
 <body>
-<nav class="mobile-sections" aria-label="Main site sections">
+<nav class="mobile-sections compact-sections" aria-label="Main site sections">
   <a href="./#games" aria-current="true">Games</a>
   <a href="./#players">Players</a>
-  <a href="./#odds">Odds &amp; Tools</a>
-  <a href="./#research">Research</a>
-  <a href="./#project">Project</a>
-  <a href="./#rewards">Rewards</a>
+  <a href="./#odds">Workbench</a>
+  <a href="./#more">More</a>
 </nav>
 <main>
   <a id="game-return" class="game-day-link" href="./#games">← Back to games</a>
@@ -238,12 +237,23 @@ async function showPregameContext(game) {
     $('availability-status').textContent = (injuries.length ? 'ESPN injury context checked ' + when + '. '
       : 'No injury notes in this ESPN snapshot (' + when + '). ') + 'Game-day actives are not verified here.';
     $('usage-status').textContent = usage.length
-      ? 'ESPN completed-game box scores · checked ' + when + '. Carries plus targets per sampled game; not expected touches.'
+      ? 'ESPN completed-game box scores · checked ' + when + '. Carries plus targets per sampled game. Historical usage, not a projection.'
       : 'No matching recent ESPN usage was published for this game.';
     fillContextList('injury-notes', 'other-injuries', 'more-injuries', injuries,
       ({name, row}) => element('li', name + ' · ' + injuryLabels[row.injury]));
+    const topUsage = Math.max(0, ...usage.map(({row}) => row.opportunities));
     fillContextList('recent-usage', 'other-usage', 'more-usage', usage,
-      ({name, row}) => element('li', name + ' · ' + row.opportunities + ' per game (' + row.games + ' sampled)'));
+      ({name, row}) => {
+        const item = element('li', name + ' · ' + row.opportunities + ' per game (' + row.games + ' sampled)');
+        if (topUsage > 0) {
+          const meter = element('meter');
+          meter.max = topUsage;
+          meter.value = row.opportunities;
+          meter.setAttribute('aria-hidden', 'true');
+          item.append(meter);
+        }
+        return item;
+      });
   } catch {
     $('availability-status').textContent = 'Current ESPN injury context is unavailable for this game. Game-day actives are not verified here.';
     $('usage-status').textContent = 'Current ESPN completed-game usage is unavailable for this game.';
