@@ -73,3 +73,21 @@ test('game starts with kickoff, availability, published prices, and sourced usag
   assert.doesNotMatch(page+home, /#likely-parlays|most likely parlays|Rank game markets and player props by chance/i);
   assert.match(home, /Browse published prices and calculate payouts/);
 });
+
+test('game Data Card uses exact schedule ID/kickoff and discloses primary failure alongside fallback', () => {
+  const snapshot={coverage:[
+    {event_id:'123',commence_time:future,market:'player_anytime_td',provider:'The Odds API',status:'failed'},
+    {event_id:'123',commence_time:future,market:'player_anytime_td',provider:'PropLine',status:'available'},
+    {event_id:'other',commence_time:future,market:'player_rush_yds',provider:'The Odds API',status:'available'},
+    {event_id:'123',commence_time:fresh,market:'player_reception_yds',provider:'The Odds API',status:'available'},
+  ]};
+  const {context,get}=sandbox({game,snapshot});
+  vm.runInContext('showQuoteCoverage(coverageForGame(game,snapshot))',context);
+  assert.equal(get('game-coverage').hidden,false);
+  assert.deepEqual(get('game-coverage-list').children.map(e=>e.textContent),[
+    'Anytime touchdown · The Odds API · Request failed',
+    'Anytime touchdown · PropLine · Quotes reported',
+  ]);
+  vm.runInContext('showQuoteCoverage(coverageForGame(game,{}))',context);
+  assert.equal(get('game-coverage-summary').textContent,'Price coverage unknown');
+});

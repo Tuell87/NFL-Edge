@@ -45,6 +45,10 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
       <h2 id="prices-heading">Published prices</h2>
       <p id="odds-status" class="muted" role="status">Checking the published odds snapshot…</p>
       <ul id="price-preview" class="game-day-list"></ul>
+      <details id="game-coverage" hidden>
+        <summary id="game-coverage-summary">Price coverage</summary>
+        <ul id="game-coverage-list" class="game-day-list"></ul>
+      </details>
       <a id="game-workbench" class="game-day-link" href="./workbench.html" hidden>Open this game in Odds Workbench</a>
       <details id="market-details" hidden>
         <summary>All published markets</summary>
@@ -113,6 +117,32 @@ function impliedChance(price) {
 }
 
 const marketOrder = ['h2h', 'spreads', 'totals', 'player_anytime_td', 'player_reception_yds', 'player_rush_yds'];
+const coverageStates = Object.freeze({
+  available:'Quotes reported', no_quotes:'No usable quotes returned', outside_window:'Outside collection window',
+  event_cap:'Game cap reached', credit_limited:'Not requested due to credit budget', market_limited:'Market not requested',
+  not_configured:'Feed not configured', failed:'Request failed', not_attempted:'Not attempted',
+  fallback_not_needed:'Fallback not needed', unsupported_market:'Not collected by this provider',
+  stale:'Quotes expired', timestamp_unknown:'Quote time unavailable', ambiguous_identity:'Game identity not confirmed'
+});
+
+function coverageForGame(game, snapshot) {
+  if (!game.id || !Array.isArray(snapshot.coverage)) return [];
+  const kickoff = Date.parse(game.start);
+  return snapshot.coverage.filter(row => row && String(row.event_id) === String(game.id)
+    && Date.parse(row.commence_time) === kickoff && marketOrder.includes(row.market)
+    && ['The Odds API','PropLine'].includes(row.provider));
+}
+
+function showQuoteCoverage(records) {
+  $('game-coverage').hidden = false;
+  $('game-coverage-summary').textContent = records.length ? 'Price coverage by provider' : 'Price coverage unknown';
+  const shown = records.filter(row => !['unsupported_market','fallback_not_needed'].includes(row.status));
+  $('game-coverage-list').replaceChildren(...(shown.length ? shown.map(row => element('li',
+    label(row.market) + ' · ' + row.provider + ' · ' +
+    (Object.hasOwn(coverageStates,row.status) ? coverageStates[row.status] : 'Coverage unknown')))
+    : [element('li', 'This snapshot does not establish which markets were checked for this game.')]));
+}
+
 function quoteTime(row) {
   const time = new Date(row.bookmaker_updated);
   return Number.isFinite(time.getTime()) ? time.toLocaleString() : 'time unavailable';
@@ -367,20 +397,22 @@ async function loadMatchup() {
   void showPregameContext(game);
   try {
     const snapshot = await readSnapshot('odds');
-    if (!['ok', 'no_markets'].includes(snapshot.status)) throw new Error('Odds unavailable');
     const now = Date.now();
     if (!freshTimestamp(snapshot.updated_at, now)) {
       $('odds-status').textContent = 'The published FanDuel snapshot is out of date.';
       return;
     }
+    const coverage = coverageForGame(game, snapshot);
+    showQuoteCoverage(coverage);
     const rows = matchingMarkets(game, [
       ...(Array.isArray(snapshot.markets) ? snapshot.markets : []),
       ...(Array.isArray(snapshot.game_markets) ? snapshot.game_markets : []),
-    ], now);
+    ], now).filter(row => !coverage.some(entry => entry.status === 'ambiguous_identity'
+      && entry.market === row.market && entry.provider === row.provider));
     const checked = Date.parse(snapshot.updated_at);
     $('odds-status').textContent = rows.length
       ? 'Snapshot, not live. Feed checked ' + new Date(checked).toLocaleString() + '.'
-      : 'No FanDuel lines for this matchup in the current snapshot. Coverage is limited to selected games and prop markets.';
+      : 'No usable FanDuel lines for this game in the snapshot. See price coverage for what was checked.';
     if (snapshot.status === 'ok' && Number.isInteger(snapshot.events_failed) && snapshot.events_failed > 0) {
       $('odds-status').textContent += ' Some game prices could not be loaded.';
     }
