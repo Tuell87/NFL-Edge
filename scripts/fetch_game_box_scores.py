@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fetch_players import SUMMARY, extract, fetch
+from fetch_players import SUMMARY, extract, fetch, verify_summary_event
 
 SCHEDULE = Path("data/games.json")
 OUTPUT = Path("data/game_box_scores.json")
@@ -19,6 +19,8 @@ def touchdown_scorers(summary):
     totals = {}
     seen = set()
     for play in plays:
+        if not isinstance(play, dict):
+            return None
         if (play.get("scoringType") or {}).get("name") != "touchdown":
             continue
         play_id = play.get("id")
@@ -42,6 +44,7 @@ def touchdown_scorers(summary):
 def collect_game(game, fetch_summary):
     game_id = str(game["id"])
     summary = fetch_summary(SUMMARY + "?" + urlencode({"event": game_id}))
+    verify_summary_event(game_id, summary)
     event = {
         "id": game_id,
         "date": game.get("start"),
@@ -67,23 +70,25 @@ def collect_game(game, fetch_summary):
 
 
 def collect(schedule, fetch_summary=fetch):
+    listed = schedule.get("games") if isinstance(schedule, dict) else None
     completed = {
         str(game["id"]): game
-        for game in schedule.get("games", [])
-        if game.get("state") == "post" and str(game.get("id") or "").isdigit()
-    }
+        for game in listed if isinstance(game, dict)
+        and game.get("state") == "post" and str(game.get("id") or "").isdigit()
+    } if isinstance(listed, list) else {}
 
     def read(game_id):
         try:
             return game_id, collect_game(completed[game_id], fetch_summary)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return game_id, None
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = dict(pool.map(read, completed))
     games = {key: value for key, value in results.items() if value and (value["players"] or value["teams"]
              or value["touchdown_scorers"] is not None)}
-    return {"games": games, "games_checked": len(completed)}
+    return {"games": games, "games_checked": len(completed),
+            "games_unavailable": len(completed) - len(games)}
 
 
 def main():

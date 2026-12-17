@@ -21,7 +21,22 @@ def fetch(url):
         return json.load(response)
 
 
+def verify_summary_event(event_id, summary):
+    """Reject malformed/wrong ESPN responses before assigning the requested game ID."""
+    if not isinstance(summary, dict):
+        raise ValueError("ESPN summary must be an object")
+    header = summary.get("header")
+    if header is None:
+        return
+    if not isinstance(header, dict):
+        raise ValueError("Malformed ESPN summary header")
+    actual_id = header.get("id")
+    if actual_id is not None and str(actual_id) != str(event_id):
+        raise ValueError("ESPN summary event identity does not match the request")
+
+
 def extract(event, summary):
+    verify_summary_event(event.get("id"), summary)
     rows = []
     boxscore = summary.get("boxscore") or {}
     for team_group in boxscore.get("players") or []:
