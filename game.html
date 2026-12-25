@@ -369,8 +369,11 @@ async function showBoxScore(game) {
 }
 
 let liveDetailRecord = null, liveDetailBusy = false;
+function finalDetailComplete(data) {
+ return data?.state === 'post' && Number.isInteger(data.homeScore) && Number.isInteger(data.awayScore);
+}
 function shouldCheckLiveDetail(game, now) {
- return game.state === 'in' || (!game.state && /live|in progress|halftime/i.test(game.status))
+ return game.state === 'post' || game.state === 'in' || (!game.state && /live|in progress|halftime/i.test(game.status))
   || (Number.isFinite(Date.parse(game.start)) && Date.parse(game.start) <= now);
 }
 function startLiveDetailPolling(game) {
@@ -380,7 +383,7 @@ function startLiveDetailPolling(game) {
  document.addEventListener('visibilitychange',refresh);
 }
 async function refreshLiveDetail(game) {
- if (document.hidden || liveDetailBusy || liveDetailRecord?.data?.state === 'post' || !shouldCheckLiveDetail(game,Date.now())) return;
+ if (document.hidden || liveDetailBusy || finalDetailComplete(liveDetailRecord?.data) || !shouldCheckLiveDetail(game,Date.now())) return;
  liveDetailBusy = true;
  // At or after scheduled kickoff, never leave a pregame quote visible while confirming status.
  $('pregame').hidden=true;
@@ -388,10 +391,12 @@ async function refreshLiveDetail(game) {
  target.hidden=false;
  if (!liveDetailRecord) {
   target.textContent='Checking live ESPN player stats…';
-  if (game.state !== 'in') $('game-status').textContent='Kickoff passed · checking ESPN game status…';
+  if (!['in','post'].includes(game.state)) $('game-status').textContent='Kickoff passed · checking ESPN game status…';
  }
  try {
-  liveDetailRecord = {data:await LiveGame.load(game),stale:false};
+  const data=await LiveGame.load(game);
+  if (liveDetailRecord?.data?.state === 'post' && data.state !== 'post') throw Error('Game status regressed');
+  liveDetailRecord = {data,stale:false};
  } catch {
   liveDetailRecord = {data:liveDetailRecord?.data ?? null,stale:true};
  } finally {liveDetailBusy=false;}
@@ -399,10 +404,12 @@ async function refreshLiveDetail(game) {
   const e=element(tag,text); if(cls)e.className=cls; return e;
  },value=>new Date(value).toLocaleString());
  const data=liveDetailRecord.data;
- if (data && !liveDetailRecord.stale && data.homeScore !== null && data.awayScore !== null) {
-  showScore({...game,home:{...game.home,score:data.homeScore},away:{...game.away,score:data.awayScore}},data.state==='post');
-  $('game-status').textContent=data.status+' · ESPN game stats checked '+new Date(data.checkedAt).toLocaleString();
-  if(data.state==='post') await showBoxScore(game);
+ if (data && !liveDetailRecord.stale) {
+  const final=data.state==='post', complete=finalDetailComplete(data);
+  showScore({...game,home:{...game.home,score:data.homeScore},away:{...game.away,score:data.awayScore}},final && complete);
+  if(final && !complete) $('score-heading').textContent='Final score pending';
+  $('game-status').textContent=data.status+(final && !complete?' · Final score incomplete; checking again':'')+' · ESPN game stats checked '+new Date(data.checkedAt).toLocaleString();
+  if(complete) await showBoxScore(game);
  }
 }
 async function loadMatchup() {
@@ -430,12 +437,15 @@ async function loadMatchup() {
     + (game.start && Number.isFinite(start.getTime()) ? 'Kickoff ' + start.toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) + ' (your time)' : 'Kickoff time unavailable') + ' · ' + LiveScoreboard.label(game, value => new Date(value).toLocaleString());
   const final = game.state === 'post' || !game.state && /final|completed/i.test(game.status);
   const live = game.state === 'in' || !game.state && /live|in progress|halftime/i.test(game.status);
-  if (!final) startLiveDetailPolling(game);
- if (final || live) {
-   showScore(game, final);
-   if (final) await showBoxScore(game);
+  const initialFinalComplete=final && [game.home.score,game.away.score].every(score=>/^\d+$/.test(String(score ?? '')));
+  if (final || live) {
+   showScore(game, initialFinalComplete);
+   if (final && !initialFinalComplete) $('score-heading').textContent='Final score pending';
+   if (initialFinalComplete) await showBoxScore(game);
+   else startLiveDetailPolling(game);
    return;
   }
+  startLiveDetailPolling(game);
   if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
     if (!Number.isFinite(start.getTime())) $('pregame').hidden = false;
     $('odds-status').textContent = 'No confirmed upcoming kickoff for this game. Pregame prices are hidden.';

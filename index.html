@@ -474,9 +474,17 @@ async function refreshWeeklyStats() {
  if (!weeklyTdPage || document.hidden || weeklyStatsBusy) return;
  weeklyStatsBusy = true;
  try {
-  const games = currentGames.filter(g => g.schedule_week === 'current' && ((g.state === 'in' && weeklyLive.get(g.id)?.data?.state !== 'post')
-   || (g.state === 'post' && (weeklyLive.get(g.id)?.data?.state !== 'post' || weeklyLive.get(g.id)?.data?.scorers === null)
-      && !Array.isArray(weeklyTdResults?.[g.id]?.touchdown_scorers))));
+  const games = currentGames.filter(g => {
+   if (g.schedule_week !== 'current') return false;
+   const cached=weeklyLive.get(g.id)?.data;
+   const partialFinal=cached?.state==='post' && (cached.homeScore===null || cached.awayScore===null);
+   if (g.state==='in') return cached?.state!=='post' || partialFinal;
+   if (g.state!=='post') return false;
+   const scheduleScoreComplete=[g.home.score,g.away.score].every(score=>/^\d+$/.test(String(score ?? '')));
+   const summaryScoreComplete=cached?.state==='post' && !partialFinal;
+   return partialFinal || (!scheduleScoreComplete && !summaryScoreComplete)
+    || ((cached?.state!=='post' || cached?.scorers===null) && !Array.isArray(weeklyTdResults?.[g.id]?.touchdown_scorers));
+  });
   for (let i=0;i<games.length;i+=4) {
    await Promise.all(games.slice(i,i+4).map(async game => {
     const previous = weeklyLive.get(game.id);

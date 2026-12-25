@@ -96,5 +96,47 @@ test('pregame detail installs timer before kickoff, transitions without reload, 
  assert.match($('game-status').textContent,/12:01/);
  context.document.hidden=true;resume();assert.equal(calls,1);
  context.document.hidden=false;resume();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,2);
- assert.match(page,/if \(!final\) startLiveDetailPolling\(game\)/);
+ assert.match(page,/else startLiveDetailPolling\(game\);/);
+ assert.match(page,/startLiveDetailPolling\(game\);\n  if \(!Number.isFinite/);
+});
+
+test('partial completed score updates the headline, retries, rejects regression, then settles on the full final',async()=>{
+ const page=fs.readFileSync('game.html','utf8'), vm=require('node:vm');
+ const source=page.slice(page.indexOf('let liveDetailRecord'),page.indexOf('async function loadMatchup()'));
+ const base=normalize(game,fixture());
+ const samples=[
+  {...base,status:'Q4',awayScore:21,homeScore:13},
+  {...base,state:'post',status:'Final',awayScore:21,homeScore:null},
+  {...base,status:'Q4',awayScore:21,homeScore:13},
+  {...base,state:'post',status:'Final',awayScore:21,homeScore:19}
+ ];
+ let calls=0,boxes=0,score;
+ const elems=new Map(), $=id=>{if(!elems.has(id))elems.set(id,{hidden:false});return elems.get(id)};
+ const context={document:{hidden:false},Date,$,game,
+  LiveGame:{async load(){return samples[calls++]},render(){}},
+  showScore(g,final){score=[g.away.score,g.home.score,final]},showBoxScore(){boxes++},element(){}};
+ vm.createContext(context);vm.runInContext(source,context);
+ const refresh=()=>vm.runInContext('refreshLiveDetail(game)',context);
+ await refresh();assert.deepEqual(score,[21,13,false]);
+ await refresh();assert.deepEqual(score,[21,null,false]);assert.match($('game-status').textContent,/Final score incomplete/);
+ assert.equal($('score-heading').textContent,'Final score pending');assert.equal(boxes,0);
+ await refresh();assert.deepEqual(score,[21,null,false]);assert.equal(boxes,0);
+ await refresh();assert.deepEqual(score,[21,19,true]);assert.doesNotMatch($('game-status').textContent,/incomplete/);assert.equal(boxes,1);
+ await refresh();assert.equal(calls,4);assert.equal(boxes,1);
+});
+
+test('weekly board retries partial final score until complete even with a published scorer list',async()=>{
+ const vm=require('node:vm'),page=fs.readFileSync('index.html','utf8');
+ const source=page.slice(page.indexOf('let weeklyTdResults'),page.indexOf('function renderWeeklyTd'));
+ const scheduled={...game,schedule_week:'current',state:'in'};
+ const base=normalize(game,fixture());
+ let calls=0;
+ const context={weeklyTdPage:true,document:{hidden:false},currentGames:[scheduled],renderAnytimeTd(){},game,
+  LiveGame:{async load(){calls++;return {...base,state:'post',status:'Final',homeScore:calls===1?null:19,awayScore:21}}}};
+ vm.createContext(context);vm.runInContext(source+'\nweeklyTdResults={1234:{touchdown_scorers:[]}}',context);
+ const refresh=()=>vm.runInContext('refreshWeeklyStats()',context);
+ await refresh();assert.equal(calls,1);
+ scheduled.state='post';
+ await refresh();assert.equal(calls,2);
+ await refresh();assert.equal(calls,2);
 });

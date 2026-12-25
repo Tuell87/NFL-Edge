@@ -98,7 +98,7 @@ const LiveGame = (() => {
     const data = record.data;
     if (!data) {root.append(make('p','small muted','Live player data unavailable. No live prices or picks verified.'));return;}
     root.append(make('p','small muted',(record.stale?'Last ESPN check (not current)':'ESPN game stats')+' · '+format(data.checkedAt)+' · '+data.status+
-      (data.awayScore === null || data.homeScore === null ? '' : ' · '+data.awayScore+'–'+data.homeScore)));
+      (data.awayScore === null || data.homeScore === null ? (data.state==='post'?' · Final score incomplete':'') : ' · '+data.awayScore+'–'+data.homeScore)));
     root.append(make('h4','','Touchdowns reported'+(data.state==='post'?'':' so far')));
     if (data.scorers?.length) {
       const list=make('ul');
