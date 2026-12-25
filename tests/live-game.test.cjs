@@ -44,10 +44,13 @@ test('summary endpoint exact event, credential-free and no cache',async()=>{
  assert.equal(d.scorers.length,1);
 });
 test('live UI separates usage from probabilities and stale from live',()=>{
- const make=(tag,cls,text='')=>({tag,cls,text,c:[],append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children}});
+ const make=(tag,cls,text='')=>({tag,cls,text,c:[],attrs:{},append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},querySelector(){return this.c.find(d=>d.tag==='details'&&d.attrs['data-live-game'])},querySelectorAll(){return this.c.flatMap(d=>[...(d.tag==='details'&&d.open&&d.attrs['data-live-game']?[d]:[]),...d.querySelectorAll()])}});
  const root=make('div'); const flatten=node=>[node.text,...node.c.flatMap(flatten)].join(' ');
  render(root,{data:normalize(game,fixture()),stale:false},game,make,x=>x);
  let s=flatten(root);assert.match(s,/Runner · 6 reported opportunities/);assert.match(s,/Live sportsbook prices and remaining touchdown probability are not verified/);
+ root.querySelector().open=true;
+ render(root,{data:normalize(game,fixture()),stale:false},game,make,x=>x);
+ assert.equal(root.querySelector().open,true);
  assert.match(s,/QB \(H\) · 88 pass yds · 1 pass TD/);
  render(root,{data:normalize(game,fixture()),stale:true},game,make,x=>x);assert.match(flatten(root),/not current/);
  render(root,{data:null,stale:true},game,make,x=>x);assert.match(flatten(root),/Live player data unavailable/);
@@ -64,7 +67,7 @@ test('weekly screen ranks live games first, displays active stats without waitin
  const vm=require('node:vm'),page=fs.readFileSync('index.html','utf8');
  const weekly=page.match(/function weeklyTdGames\([\s\S]+?\n}\n/)[0];
  const renderer=page.slice(page.indexOf('function renderWeeklyTd('),page.indexOf('function renderAnytimeTd('));
- const make=(tag,cls,text='')=>({tag,cls,text,c:[],append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children}});
+ const make=(tag,cls,text='')=>({tag,cls,text,c:[],attrs:{},append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},querySelector(){return this.c.find(d=>d.tag==='details'&&d.attrs['data-live-game'])},querySelectorAll(){return this.c.flatMap(d=>[...(d.tag==='details'&&d.open&&d.attrs['data-live-game']?[d]:[]),...d.querySelectorAll()])}});
  const elements=new Map(), $=id=>{if(!elements.has(id))elements.set(id,make('div'));return elements.get(id)};
  const live={...game,start:'2026-12-25T20:00Z',schedule_week:'current'}, final={...game,id:'999',state:'post',start:'2026-12-24T20:00Z',schedule_week:'current'};
  const context={currentGames:[final,live],tdScheduleReady:true,weeklyLive:new Map([[game.id,{data:normalize(game,fixture()),stale:false}]]),weeklyTdResults:{999:{touchdown_scorers:[]}},node:make,$,fmtDate:x=>x,LiveGame:{render},gameGroup:g=>({pre:'scheduled',in:'live',post:'final'})[g.state],Date,encodeURIComponent};
@@ -72,4 +75,26 @@ test('weekly screen ranks live games first, displays active stats without waitin
  const flatten=node=>[node.text,...node.c.flatMap(flatten)].join(' ');
  assert.match(flatten($('weekly-td-games').c[0]),/In-game usage leaders.*Runner · 6 reported opportunities/);
  assert.match(flatten($('weekly-td-games').c[1]),/No touchdowns scored/);
+ const disclosure=$('weekly-td-games').c[0].c.find(d=>d.cls==='live-game-detail').querySelector();disclosure.open=true;
+ vm.runInContext('renderWeeklyTd([])',context);
+ assert.equal($('weekly-td-games').c[0].c.find(d=>d.cls==='live-game-detail').querySelector().open,true);
+});
+
+test('pregame detail installs timer before kickoff, transitions without reload, and hides old prices',async()=>{
+ const page=fs.readFileSync('game.html','utf8'), vm=require('node:vm');
+ const source=page.slice(page.indexOf('let liveDetailRecord'),page.indexOf('async function loadMatchup()'));
+ const start='2026-12-25T22:00:00Z';let now=Date.parse(start)-60000, ticks, resume, calls=0;
+ const elems=new Map(), $=id=>{if(!elems.has(id))elems.set(id,{hidden:false});return elems.get(id)};
+ const scheduled={...game,state:'pre',start};
+ const context={document:{hidden:false,addEventListener(name,fn){assert.equal(name,'visibilitychange');resume=fn}},setInterval(fn,ms){assert.equal(ms,60000);ticks=fn},
+  Date:class extends Date{static now(){return now}}, $,
+  LiveGame:{async load(){calls++;return normalize(game,fixture())},render(){}},showScore(){},showBoxScore(){},element(){},scheduled};
+ vm.createContext(context);vm.runInContext(source+'\nstartLiveDetailPolling(scheduled)',context);
+ assert.equal(calls,0);assert.equal($('pregame').hidden,false);
+ now+=60000; ticks(); await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls,1);assert.equal($('pregame').hidden,true);assert.equal($('live-game-stats').hidden,false);
+ assert.match($('game-status').textContent,/12:01/);
+ context.document.hidden=true;resume();assert.equal(calls,1);
+ context.document.hidden=false;resume();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,2);
+ assert.match(page,/if \(!final\) startLiveDetailPolling\(game\)/);
 });

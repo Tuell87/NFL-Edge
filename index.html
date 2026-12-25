@@ -501,6 +501,7 @@ function renderWeeklyTd(pricedGames) {
  $('weekly-td-status').textContent = !tdScheduleReady ? 'Loading the NFL schedule…'
   : !matchups.length ? 'This week’s schedule is unavailable.'
   : count + ' upcoming games have pregame rankings. Live games appear first with observed usage and scoring, updated every minute while this page is open.';
+ const expanded = new Set(Array.from(root.querySelectorAll?.('details[data-live-game][open]') ?? [], d=>d.getAttribute('data-live-game')));
  root.replaceChildren();
  for (const {game, leaders, temperature, hasQuotes} of matchups) {
   const item = node('article', 'game');
@@ -510,7 +511,7 @@ function renderWeeklyTd(pricedGames) {
   if (gameGroup(game) === 'live') {
    if (!live?.data) item.append(node('p','small muted','In progress · '+[game.away.score ?? '—',game.home.score ?? '—'].join('–')+' · '+LiveScoreboard.label(game,fmtDate)));
    const detail = node('section','live-game-detail');
-   LiveGame.render(detail,live,game,node,fmtDate);
+   LiveGame.render(detail,live,game,node,fmtDate,expanded.has(String(game.id)));
    item.append(detail);
    const link = node('a','game-action small','Open live game details ›');
    link.href = './game.html?id=' + encodeURIComponent(game.id) + '&from=weekly-td';
@@ -522,7 +523,7 @@ function renderWeeklyTd(pricedGames) {
    }
    if (live?.data?.state === 'post' && (Array.isArray(live.data.scorers) || !Array.isArray(weeklyTdResults?.[game.id]?.touchdown_scorers))) {
     const detail = node('section','live-game-detail');
-    LiveGame.render(detail,live,game,node,fmtDate);
+    LiveGame.render(detail,live,game,node,fmtDate,expanded.has(String(game.id)));
     item.append(detail);
     root.append(item);
     continue;

@@ -91,7 +91,8 @@ const LiveGame = (() => {
     } finally { clearTimeout(timer); }
   }
   const statText = (p,fields) => fields.filter(([k])=>Number.isInteger(p[k])).map(([k,label])=>p[k]+' '+label).join(' · ');
-  function render(root, record, game, make, format) {
+  function render(root, record, game, make, format, expanded) {
+    const wasOpen = expanded ?? root.querySelector?.("details[data-live-game]")?.open ?? false;
     root.replaceChildren();
     if (!record) {root.append(make('p','small muted','Checking live ESPN player stats…'));return;}
     const data = record.data;
@@ -129,6 +130,8 @@ const LiveGame = (() => {
     const all = data.players.filter(p => ['carries','rushYards','targets','receptions','recYards','rushTD','recTD','passYards','passTD'].some(k=>Number.isInteger(p[k])));
     if (all.length) {
       const details = make('details');
+      details.setAttribute('data-live-game',String(game.id));
+      details.open=wasOpen;
       details.append(make('summary','','All reported offensive players'));
       const list=make('ul');
       for (const p of all.sort((a,b)=>a.team.localeCompare(b.team)||a.name.localeCompare(b.name))) {

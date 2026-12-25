@@ -369,16 +369,32 @@ async function showBoxScore(game) {
 }
 
 let liveDetailRecord = null, liveDetailBusy = false;
+function shouldCheckLiveDetail(game, now) {
+ return game.state === 'in' || (!game.state && /live|in progress|halftime/i.test(game.status))
+  || (Number.isFinite(Date.parse(game.start)) && Date.parse(game.start) <= now);
+}
+function startLiveDetailPolling(game) {
+ const refresh=()=>void refreshLiveDetail(game);
+ refresh();
+ setInterval(refresh,60000);
+ document.addEventListener('visibilitychange',refresh);
+}
 async function refreshLiveDetail(game) {
- if (document.hidden || liveDetailBusy || liveDetailRecord?.data?.state === 'post') return;
+ if (document.hidden || liveDetailBusy || liveDetailRecord?.data?.state === 'post' || !shouldCheckLiveDetail(game,Date.now())) return;
  liveDetailBusy = true;
+ // At or after scheduled kickoff, never leave a pregame quote visible while confirming status.
+ $('pregame').hidden=true;
+ const target=$('live-game-stats');
+ target.hidden=false;
+ if (!liveDetailRecord) {
+  target.textContent='Checking live ESPN player stats…';
+  if (game.state !== 'in') $('game-status').textContent='Kickoff passed · checking ESPN game status…';
+ }
  try {
   liveDetailRecord = {data:await LiveGame.load(game),stale:false};
  } catch {
   liveDetailRecord = {data:liveDetailRecord?.data ?? null,stale:true};
  } finally {liveDetailBusy=false;}
- const target=$('live-game-stats');
- target.hidden=false;
  LiveGame.render(target,liveDetailRecord,game,(tag,cls,text)=>{
   const e=element(tag,text); if(cls)e.className=cls; return e;
  },value=>new Date(value).toLocaleString());
@@ -414,25 +430,20 @@ async function loadMatchup() {
     + (game.start && Number.isFinite(start.getTime()) ? 'Kickoff ' + start.toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) + ' (your time)' : 'Kickoff time unavailable') + ' · ' + LiveScoreboard.label(game, value => new Date(value).toLocaleString());
   const final = game.state === 'post' || !game.state && /final|completed/i.test(game.status);
   const live = game.state === 'in' || !game.state && /live|in progress|halftime/i.test(game.status);
-  if (final || live) {
+  if (!final) startLiveDetailPolling(game);
+ if (final || live) {
    showScore(game, final);
    if (final) await showBoxScore(game);
-   if (live) {
-    $('live-game-stats').hidden=false;
-    $('live-game-stats').textContent='Checking live ESPN player stats…';
-    void refreshLiveDetail(game);
-    setInterval(()=>void refreshLiveDetail(game),60000);
-    document.addEventListener('visibilitychange',()=>void refreshLiveDetail(game));
-   }
    return;
   }
-  $('pregame').hidden = false;
   if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+    if (!Number.isFinite(start.getTime())) $('pregame').hidden = false;
     $('odds-status').textContent = 'No confirmed upcoming kickoff for this game. Pregame prices are hidden.';
     $('availability-status').textContent = 'Current game-day actives are not verified here.';
     $('usage-status').textContent = 'Pregame usage is not shown without a confirmed upcoming kickoff.';
     return;
   }
+  $('pregame').hidden = false;
   $('game-workbench').href = './workbench.html?' + new URLSearchParams({
     filterGame: game.away.name + ' @ ' + game.home.name, filterKickoff: game.start,
   });
