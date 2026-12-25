@@ -50,7 +50,7 @@ test('recent player statistics provides all four section links in order',()=>{
  assert.match(nav[1],/href="\.\/#players" aria-current="true"/);
 });
 test('no browser-side API key or external scripts added',()=>{
- const html = (home+matchups).replace('<script src="./search-choices.js"></script>', '');
+ const html = (home+matchups).replace('<script src="./search-choices.js"></script>', '').replace('<script src="./live-scoreboard.js"></script>', '');
  assert.doesNotMatch(html,/api\.the-odds-api\.com|localStorage|<script[^>]+src=/);
 });
 

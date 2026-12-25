@@ -33,6 +33,7 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
   <a id="game-return" class="game-day-link" href="./#games">← Back to games</a>
   <h1 id="title">Game matchup</h1>
   <p id="game-status" role="status">Loading matchup…</p>
+  <button id="refresh-game" type="button">Refresh score</button>
   <div id="pregame" class="game-day-grid" hidden>
     <section id="availability" aria-labelledby="availability-heading">
       <h2 id="availability-heading">Player availability</h2>
@@ -83,6 +84,7 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
     <div id="box-players"></div>
   </section>
 </main>
+<script src="./live-scoreboard.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -371,7 +373,7 @@ async function loadMatchup() {
   }
   let game;
   try {
-    const schedule = await readSnapshot('games');
+    const schedule = await LiveScoreboard.load(fetch);
     game = id && schedule.games?.find(entry => String(entry.id) === id);
   } catch {
     $('game-status').textContent = 'The game schedule could not be loaded.';
@@ -384,7 +386,7 @@ async function loadMatchup() {
   $('title').textContent = game.away.name + ' at ' + game.home.name;
   const start = new Date(game.start);
   $('game-status').textContent = (game.status || 'Scheduled') + ' · '
-    + (game.start && Number.isFinite(start.getTime()) ? 'Kickoff ' + start.toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) + ' (your time)' : 'Kickoff time unavailable');
+    + (game.start && Number.isFinite(start.getTime()) ? 'Kickoff ' + start.toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) + ' (your time)' : 'Kickoff time unavailable') + ' · ' + LiveScoreboard.label(game, value => new Date(value).toLocaleString());
   const final = game.state === 'post' || !game.state && /final|completed/i.test(game.status);
   const live = game.state === 'in' || !game.state && /live|in progress|halftime/i.test(game.status);
   if (final || live) {
@@ -431,6 +433,7 @@ async function loadMatchup() {
     $('odds-status').textContent = 'The FanDuel snapshot is currently unavailable.';
   }
 }
+document.getElementById('refresh-game').addEventListener('click', () => location.reload());
 loadMatchup();
 </script>
 </body>

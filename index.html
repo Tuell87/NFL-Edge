@@ -27,7 +27,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <section class="tab-panel" role="tabpanel" id="panel-games" aria-labelledby="tab-games">
 
 <section class="panel"><div class="row"><h2>Games</h2><button id="refresh" type="button">Refresh</button></div><p class="compact-note">Open a game for player usage, injury notes and published prices.</p><p id="games-status" class="muted" role="status">Loading game schedule…</p><p id="games-time" class="small muted"></p><div class="game-filters" role="group" aria-label="Game status filter"><button class="game-filter" type="button" data-filter="all" aria-pressed="true">All</button><button class="game-filter" type="button" data-filter="scheduled" aria-pressed="false">Upcoming</button><button class="game-filter" type="button" data-filter="live" aria-pressed="false">Live</button><button class="game-filter" type="button" data-filter="final" aria-pressed="false">Final</button></div><div id="games"></div></section>
-<p class="compact-note">ESPN scoreboard snapshot. Scores and start times may change between refreshes.</p></section>
+<p class="compact-note">Scores refresh from ESPN every 60 seconds while Games is visible; published snapshots are labeled when needed.</p></section>
 <section class="tab-panel" role="tabpanel" id="panel-players" aria-labelledby="tab-players" hidden>
 <h2>Players</h2><p class="compact-note">Look up a player’s reported stats. These are not projections or active status.</p>
 <div class="quick-links"><a class="quick-link" href="./players.html"><strong>Recent Player Statistics</strong><span>Search latest completed-game stats</span></a><a class="quick-link" href="./history.html"><strong>Historical Player Game Logs</strong><span>Search historical games by player or team</span></a><a class="quick-link" href="./matchups.html"><strong>Upcoming Matchup Readiness</strong><span>Upcoming opponent pairings · no picks</span></a><a class="quick-link" href="./compare.html"><strong>Historical Prop Comparison</strong><span>Historical lines vs past yardage</span></a></div></section>
@@ -96,7 +96,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 </section>
 </section>
 </section>
-</main><script>
+</main><script src="./live-scoreboard.js"></script><script>
 'use strict';
 const $=id=>document.getElementById(id);
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;}
@@ -191,10 +191,11 @@ function renderGames() {
   const names = node('div');
   const scores = node('div', 'score');
   names.append(node('div', '', away), node('div', '', home));
-  scores.append(node('div', '', game.away?.score ?? '—'), node('div', '', game.home?.score ?? '—'));
+  scores.append(node('div', '', game.state === 'pre' ? '—' : (game.away?.score ?? '—')), node('div', '', game.state === 'pre' ? '—' : (game.home?.score ?? '—')));
   row.append(names, scores);
   const card = game.id ? node('a', 'game-link') : article;
   card.append(row, node('div', 'small muted', (game.status || 'Scheduled') + ' · ' + fmtDate(game.start)));
+  card.append(node('div', 'small muted', LiveScoreboard.label(game, fmtDate)));
   if (game.id) {
    const action = {scheduled: 'View matchup', live: 'View live game details', final: 'View box score'}[gameGroup(game)];
    card.id = 'game-card-' + String(game.id);
@@ -218,27 +219,17 @@ async function loadGames() {
  if (refresh.disabled) return;
  refresh.disabled = true;
  const status = $('games-status');
- status.textContent = 'Checking published scoreboard…';
- currentGames = [];
- $('games-time').textContent = '';
- $('games').replaceChildren();
+ status.textContent = 'Checking ESPN scoreboard…';
  try {
-  const res = await fetch('./data/games.json', {cache:'no-store'});
-  if (!res.ok) throw new Error('Scoreboard unavailable');
-  const data = await res.json();
-  $('games-time').textContent = data.checked_at ? 'Feed checked: ' + fmtDate(data.checked_at) : '';
-  const games = Array.isArray(data.games) ? data.games : [];
-  if (data.status !== 'ok' || !games.length) {
-   status.textContent = data.status === 'no_games' ? 'No games in the current ESPN scoreboard window.' : 'Game data unavailable. Try again later.';
-   return;
-  }
-  const coverage = {next_week_included:' · Includes next week', next_week_unavailable:' · Next week unavailable'};
-  status.textContent = games.length + ' games in scoreboard snapshot' + (coverage[data.schedule_coverage] || '');
-  currentGames = games;
+  const result = await LiveScoreboard.load(fetch, currentGames);
+  currentGames = result.games;
+  status.textContent = !currentGames.length ? 'Game data unavailable. Try again later.'
+    : result.liveCount ? result.liveCount + ' games checked with ESPN · ' + currentGames.length + ' displayed'
+    : 'Live scoreboard unavailable · showing saved scores';
+  $('games-time').textContent = result.liveCount ? 'ESPN checked: ' + fmtDate(result.checked)
+    : result.snapshotChecked ? 'Published feed checked: ' + fmtDate(result.snapshotChecked) : '';
   renderGames();
   restoreGameReturn();
- } catch {
-  status.textContent = 'Game data unavailable. Try again later.';
  } finally {
   refresh.disabled = false;
   tdScheduleReady = true;
@@ -587,7 +578,10 @@ rewardsPanel.addEventListener('input', event => {
 reward('more').addEventListener('click', () => {rewardShown += 8; renderRewards();});
 renderRewards();
 
-$('refresh').addEventListener('click',loadGames);loadGames();loadOdds();if (!weeklyTdPage) loadResearch();
+$('refresh').addEventListener('click',loadGames);loadGames();
+function refreshVisibleGames(){if(!document.hidden&&!$('panel-games').hidden)void loadGames();}
+setInterval(refreshVisibleGames,60000);
+document.addEventListener('visibilitychange',refreshVisibleGames);loadOdds();if (!weeklyTdPage) loadResearch();
 fetch('./data/td_context.json', {cache:'no-store'})
  .then(response => response.ok ? response.json() : {})
  .then(context => {tdContext = context ?? {}; renderAnytimeTd();})

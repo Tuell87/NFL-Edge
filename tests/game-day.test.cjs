@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const page = fs.readFileSync('game.html', 'utf8');
 const home = fs.readFileSync('index.html', 'utf8');
-const code = page.match(/<script>([\s\S]+)<\/script>/)[1].replace('loadMatchup();', '');
+const code = page.match(/<script>([\s\S]+)<\/script>/)[1].replace("document.getElementById('refresh-game').addEventListener('click', () => location.reload());", '').replace('loadMatchup();', '');
 const now = Date.parse('2026-11-23T18:00:00Z');
 const future = '2026-11-23T19:00:00Z';
 const fresh = '2026-11-23T17:55:00Z';
