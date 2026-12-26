@@ -14,6 +14,7 @@
 #reward-more{margin-top:8px}
 html:not(.weekly-td-page) #weekly-td-refresh, html:not(.weekly-td-page) #weekly-td-status, html:not(.weekly-td-page) #weekly-td-games{display:none}
 html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :not(#weekly-td){display:none}
+.workbench-primary{border-color:#55e5b3;background:#1c594d}.workbench-primary strong{font-size:16px}@media(max-width:450px){#panel-odds > .quick-links:first-of-type{grid-template-columns:1fr}}
 .more-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}.more-links a[aria-current]{font-weight:800}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body><main><header><h1>NFL <span>EDGE</span></h1><span class="pill">Game Day</span></header>
@@ -32,8 +33,8 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <h2>Players</h2><p class="compact-note">Look up a player’s reported stats. These are not projections or active status.</p>
 <div class="quick-links"><a class="quick-link" href="./players.html"><strong>Recent Player Statistics</strong><span>Search latest completed-game stats</span></a><a class="quick-link" href="./history.html"><strong>Historical Player Game Logs</strong><span>Search historical games by player or team</span></a><a class="quick-link" href="./matchups.html"><strong>Upcoming Matchup Readiness</strong><span>Upcoming opponent pairings · no picks</span></a><a class="quick-link" href="./compare.html"><strong>Historical Prop Comparison</strong><span>Historical lines vs past yardage</span></a></div></section>
 <section class="tab-panel" role="tabpanel" id="panel-odds" aria-labelledby="tab-odds" hidden>
-<h2>Odds &amp; Tools</h2>
-<div class="quick-links"><a class="quick-link" href="./workbench.html"><strong>Odds Workbench</strong><span>Browse published prices and calculate payouts</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Anytime TD prices</strong><span>Open the Workbench with Anytime TD selected</span></a></div>
+<h2>Workbench</h2><p class="compact-note">Choose a game and market, compare published prices or enter an exact line, then track reported stats from Games.</p>
+<div class="quick-links"><a class="quick-link workbench-primary" href="./workbench.html"><strong>Open Odds Workbench →</strong><span>Browse published prices and calculate payouts</span></a><a class="quick-link" href="./workbench.html?filterMarket=player_anytime_td#parlay-builder"><strong>Anytime TD prices</strong><span>Open the Workbench with Anytime TD selected</span></a></div>
 <section class="panel reward-form" aria-labelledby="td-heading">
 <h3 id="td-heading">Top Anytime TD Scorers</h3>
 <p class="compact-note" id="td-method">Ranks up to three by estimated scoring chance using fresh sportsbook prices and available ESPN context. Estimates are experimental. FanDuel prices include sportsbook margin.</p>
@@ -43,14 +44,14 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <ol id="td-rankings" hidden></ol>
 </section>
 <section class="panel" id="weekly-td">
-<p id="weekly-td-back" hidden><a href="./#odds">← Odds &amp; Tools</a></p>
+<p id="weekly-td-back" hidden><a href="./#odds">← Workbench</a></p>
 <h2>This Week’s Anytime TD Scorers</h2>
 <p id="weekly-td-open"><a href="./?view=weekly-td">Open full weekly board</a></p>
 <p id="weekly-td-refresh" hidden><button id="refresh-weekly" type="button">Refresh live games</button></p>
 <p class="compact-note" id="weekly-td-status" role="status">Loading the NFL schedule…</p>
 <div id="weekly-td-games"></div>
 </section>
-<div class="quick-links"><a class="quick-link" href="./odds.html"><strong>FanDuel Player Odds</strong><span><span id="odds-summary">Checking published odds…</span></span></a><a class="quick-link" href="./workbench.html#advanced-calculator"><strong>Single-Bet Calculator</strong><span>Break-even price and manual EV</span></a><a class="quick-link" href="./market.html"><strong>Two-Way Market Comparison</strong><span>Over/under prices and estimated vig</span></a><a class="quick-link" href="./market-audit.html"><strong>FanDuel Line Research</strong><span>Why market comparisons qualify or fail</span></a></div></section>
+<details class="panel"><summary><strong>More odds tools</strong></summary><div class="quick-links"><a class="quick-link" href="./odds.html"><strong>FanDuel Player Odds</strong><span><span id="odds-summary">Checking published odds…</span></span></a><a class="quick-link" href="./workbench.html#advanced-calculator"><strong>Single-Bet Calculator</strong><span>Break-even price and manual EV</span></a><a class="quick-link" href="./market.html"><strong>Two-Way Market Comparison</strong><span>Over/under prices and estimated vig</span></a><a class="quick-link" href="./market-audit.html"><strong>FanDuel Line Research</strong><span>Why market comparisons qualify or fail</span></a><a class="quick-link" href="#rewards"><strong>Boost &amp; bonus calculator</strong><span>Compare the terms and payout of an offer</span></a></div></details></section>
 <section class="tab-panel" role="tabpanel" id="panel-more" aria-labelledby="tab-more" hidden>
 <h2>More</h2><nav class="game-filters more-links" aria-label="More tools"><a href="#research">Research</a><a href="#project">Project &amp; help</a><a href="#rewards">Rewards</a></nav>
 <section id="panel-research" aria-label="Research" hidden>

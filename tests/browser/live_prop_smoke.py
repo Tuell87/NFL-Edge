@@ -76,5 +76,48 @@ with sync_playwright() as p:
  expect(page.locator('#tracker-list')).not_to_contain_text('60+')
  assert not errors,errors
  print('PASS: 390x844 mobile Chromium actual game page; multiple watchlines, progress meter, missing stats, session refresh, higher poll, outage stale, final report, remove, zero JS errors.')
+ # Fresh browser context: pin before kickoff and reopen, with two independently saved pins.
+ context=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+ start=(datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat()
+ header_status.update(state='pre',detail='Scheduled',description='Scheduled',completed=False)
+ roster={'status':'ok','checked_at':datetime.now(timezone.utc).isoformat(),'teams':[
+  {'abbreviation':'KC','status':'listed','athletes':[{'player_id':'1','player':'Synthetic Runner'},{'player_id':'7','player':'Synthetic Same'}]},
+  {'abbreviation':'MIN','status':'listed','athletes':[{'player_id':'8','player':'Synthetic Same'}]}]}
+ context.route('**/apis/site/v2/sports/football/nfl/scoreboard',score_route)
+ context.route('**/apis/site/v2/sports/football/nfl/summary?event=*',summary)
+ context.route('**/data/games.json',lambda r:r.fulfill(json={'status':'ok','games':[]}))
+ context.route('**/data/rosters.json',lambda r:r.fulfill(json=roster))
+ context.route('**/data/game_box_scores.json',lambda r:r.fulfill(json={'games':{}}))
+ context.route('**/data/odds.json',lambda r:r.fulfill(json={'status':'unavailable'}))
+ url=f'http://127.0.0.1:{server.server_port}/game.html?id={event}&from=games'
+ a=context.new_page();b=context.new_page()
+ for t in [a,b]:
+  t.on('pageerror',lambda e:errors.append(str(e)))
+  t.clock.install();t.goto(url)
+  expect(t.locator('#tracker-player option')).to_have_count(4)
+  expect(t.locator('#tracker-readout')).to_contain_text('Game-day actives are not verified')
+ def pin(t,player,line):
+  t.locator('#tracker-player').select_option(player)
+  t.locator('#tracker-market').select_option('receptions')
+  t.locator('#tracker-line').fill(str(line))
+  t.get_by_role('button',name='Pin for kickoff').click()
+ pin(a,'KC|1',3);pin(b,'MIN|8',4)
+ expect(a.locator('#tracker-list')).to_contain_text('Synthetic Same (MIN)')
+ expect(b.locator('#tracker-list')).to_contain_text('Synthetic Runner (KC)')
+ expect(a.locator('#tracker-list')).to_contain_text('waiting for reported stats')
+ a.get_by_role('button',name='Remove Synthetic Same (MIN) · Receptions · 4+').click()
+ expect(b.locator('#tracker-list')).not_to_contain_text('4+')
+ a.close();b.close()
+ reopened=context.new_page();reopened.clock.install();reopened.goto(url)
+ expect(reopened.locator('#tracker-list')).to_contain_text('Synthetic Runner (KC)')
+ expect(reopened.locator('#tracker-list')).not_to_contain_text('4+')
+ assert reopened.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'pregame horizontal overflow'
+ header_status.update(state='in',detail='1st Quarter',description='In Progress',completed=False)
+ stage='higher';reopened.clock.fast_forward(185000)
+ expect(reopened.locator('#tracker-list')).to_contain_text('Reported: 3 receptions')
+ expect(reopened.locator('#tracker-list')).to_contain_text('Threshold reached so far')
+ assert not errors,errors
+ print('PASS: pregame scoped roster, same-name choices, two-tab independent adds/removal, close/reopen and kickoff-to-live tracking.')
+ context.close()
  browser.close()
 server.shutdown()

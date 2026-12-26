@@ -68,9 +68,9 @@ test('tracker is integrated into game page and deployment with descriptive label
  const page=fs.readFileSync('game.html','utf8'),workflow=fs.readFileSync('.github/workflows/pages.yml','utf8');
  assert.match(page,/<section id="prop-tracker".*hidden>/);
  assert.match(page,/livePropTracker\?\.update\(liveDetailRecord\)/);
- assert.match(page,/LivePropTracker.mount\(\$\('prop-tracker'\),game,trackerStorage\)/);
+ assert.match(page,/LivePropTracker.mount\(\$\('prop-tracker'\),game,trackerStorage,legacyTrackerStorage\)/);
  assert.match(workflow,/cp live-prop-tracker\.js _site\/live-prop-tracker\.js/);
- assert.doesNotMatch(fs.readFileSync('live-prop-tracker.js','utf8'),/\bfetch\(|innerHTML|localStorage|the-odds-api/);
+ assert.doesNotMatch(fs.readFileSync('live-prop-tracker.js','utf8'),/\bfetch\(|innerHTML|the-odds-api/);
 });
 
 test('tracker DOM integration: add, persist, update, fail closed, final, remove',()=>{
@@ -79,7 +79,7 @@ test('tracker DOM integration: add, persist, update, fail closed, final, remove'
  const ids=['tracker-player','tracker-market','tracker-side','tracker-line','tracker-add','tracker-form','tracker-readout','tracker-message','tracker-list'];
  const elements=Object.fromEntries(ids.map(id=>[id,make(id)]));
  const root={ownerDocument:{createElement:make},querySelector:q=>elements[q.slice(1)],hidden:true};
- const db=new Map(),storage={getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v)};
+ const db=new Map(),storage={get length(){return db.size},key:i=>[...db.keys()][i],getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)};
  const render=mount(root,game,storage);
  const record={...fixture(),data:{...fixture().data,checkedAt:new Date().toISOString()}};
  render.update(record);
@@ -100,4 +100,95 @@ test('tracker DOM integration: add, persist, update, fail closed, final, remove'
  list.children[0].children.find(c=>c.tag==='button').handlers.click();
  assert.match(flatten(list),/No watchlines added/);
  const another=mount(root,{...game,id:'other'},storage);another.update(record);assert.match(flatten(list),/No watchlines added/);
+});
+
+test('roster identities scoped to event teams, same names distinct, contradictory IDs withheld and stale unavailable',()=>{
+ const {rosterOptions}=require('../live-prop-tracker.js');
+ const r={status:'ok',checked_at:new Date(now).toISOString(),teams:[
+ {abbreviation:'KC',status:'listed',athletes:[{player_id:'10',player:'Same'},{player_id:'12',player:'Conflict'}]},
+ {abbreviation:'MIN',status:'listed',athletes:[{player_id:'11',player:'Same'},{player_id:'12',player:'Conflict'}]},
+ {abbreviation:'LAC',status:'listed',athletes:[{player_id:'13',player:'Outside'}]}]};
+ assert.deepEqual(rosterOptions(r,game,now).map(p=>p.id),['10','11']);
+ assert.deepEqual(rosterOptions({...r,checked_at:new Date(now-86400001).toISOString()},game,now),[]);
+ assert.deepEqual(rosterOptions({...r,checked_at:new Date(now+30001).toISOString()},game,now),[]);
+ assert.deepEqual(rosterOptions(null,game,now),[]);
+});
+test('per-record persistence across two tabs and remove without overwriting; game isolation and storage failure',()=>{
+ const {pinStore}=require('../live-prop-tracker.js');
+ const db=new Map(),storage={get length(){return db.size},key:i=>[...db.keys()][i],getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)};
+ const a=pinStore(storage,game),b=pinStore(storage,game),w2={...watch,id:'22',line:20};
+ a.read();b.read();a.save(watch);b.save(w2);assert.equal(a.read().length,2);
+ a.remove(watch);assert.deepEqual(pinStore(storage,game).read(),[w2]);
+ assert.deepEqual(pinStore(storage,{...game,id:'124'}).read(),[]);
+ const broken=pinStore({get length(){throw Error('blocked')}},game);
+ broken.save(watch);assert.equal(broken.persistent(),false);assert.deepEqual(broken.read(),[watch]);
+});
+test('explicit zero, missing, wrong ID and correction never latch reached state',()=>{
+ const w={...watch,market:'receptions',line:3};
+ assert.equal(result(w,fixture({players:[]})).kind,'unavailable');
+ assert.equal(result(w,fixture({players:[{...player,id:'11',receptions:4}]})).kind,'unavailable');
+ assert.equal(result(w,fixture({players:[{...player,receptions:0}]})).needed,3);
+ assert.equal(result(w).met,true);
+ assert.equal(result(w,fixture({players:[{...player,receptions:2}]})).needed,1);
+});
+
+test('legacy migration never overrides explicit add or removal tombstones; verifies writes',()=>{
+ const {pinStore}=require('../live-prop-tracker.js');
+ const db=new Map(),storage={get length(){return db.size},key:i=>[...db.keys()][i],getItem:k=>db.has(k)?db.get(k):null,setItem:(k,v)=>db.set(k,v)};
+ const a=pinStore(storage,game),b=pinStore(storage,game);
+ assert.equal(a.importLegacy(watch),true);
+ assert.deepEqual(b.read(),[watch]);
+ b.remove(watch);assert.deepEqual(a.read(),[]);
+ assert.equal(a.importLegacy(watch),true);assert.deepEqual(a.read(),[]);
+ // Simulate a migration write after the explicit removal (separate key remains subordinate).
+ const legacy=[...db.keys()].find(k=>k.includes('|legacy|'));
+ storage.setItem(legacy,JSON.stringify(watch));assert.deepEqual(b.read(),[]);
+ const newer={...watch,name:'New name'};
+ a.save(newer);assert.equal(b.importLegacy(watch),true);
+ assert.deepEqual(b.read(),[newer]);
+ const silent={length:0,key:()=>null,getItem:()=>null,setItem(){}};
+ const blocked=pinStore(silent,game);
+ assert.equal(blocked.importLegacy(watch),false);
+ assert.equal(blocked.persistent(),false);assert.deepEqual(blocked.read(),[watch]);
+});
+
+test('migration removes legacy session only after verified persistent writes and retains invalid/failed snapshots',()=>{
+ const {pinStore,migrateLegacy}=require('../live-prop-tracker.js');
+ const database=()=>{const db=new Map();return {get length(){return db.size},key:i=>[...db.keys()][i],getItem:k=>db.has(k)?db.get(k):null,setItem:(k,v)=>db.set(k,v),removeItem:k=>db.delete(k)};};
+ const local=database(),session=database(),store=pinStore(local,game);
+ session.setItem('old',JSON.stringify([watch]));
+ migrateLegacy(session,'old',game,store);
+ assert.equal(session.getItem('old'),null);
+ assert.deepEqual(store.read(),[watch]);
+ session.setItem('old',JSON.stringify([watch]));
+ const failed=pinStore({length:0,key:()=>null,getItem:()=>null,setItem(){}},game);
+ migrateLegacy(session,'old',game,failed);
+ assert.notEqual(session.getItem('old'),null);assert.equal(failed.persistent(),false);
+ session.setItem('old','not json');migrateLegacy(session,'old',game,store);
+ assert.equal(session.getItem('old'),'not json');
+});
+
+test('same-team same-name player picker and pin labels stay disambiguated through kickoff and reopen',()=>{
+ const {mount}=require('../live-prop-tracker.js');
+ const make=tag=>({tag,value:'',textContent:'',children:[],attrs:{},handlers:{},append(...c){this.children.push(...c)},replaceChildren(...c){this.children=c},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,v){this.handlers[k]=v},focus(){},});
+ const ids=['tracker-player','tracker-market','tracker-side','tracker-line','tracker-add','tracker-form','tracker-readout','tracker-message','tracker-list'];
+ const elements=Object.fromEntries(ids.map(id=>[id,make(id)]));
+ const root={ownerDocument:{createElement:make},querySelector:q=>elements[q.slice(1)],hidden:true};
+ const db=new Map(),storage={get length(){return db.size},key:i=>[...db.keys()][i],getItem:k=>db.has(k)?db.get(k):null,setItem:(k,v)=>db.set(k,v)};
+ const pre={...game,state:'pre',start:new Date(Date.now()+60000).toISOString()};
+ const roster={status:'ok',checked_at:new Date().toISOString(),teams:[
+  {abbreviation:'KC',status:'listed',athletes:[{player_id:'10',player:'A Runner'},{player_id:'11',player:'A Runner'}]}
+ ]};
+ const tracker=mount(root,pre,storage);tracker.updateRoster(roster);
+ assert.deepEqual(elements['tracker-player'].children.slice(1).map(o=>o.textContent),['A Runner (KC, ESPN ID 10)','A Runner (KC, ESPN ID 11)']);
+ elements['tracker-player'].value='KC|11';elements['tracker-market'].value='receptions';elements['tracker-side'].value='at-least';elements['tracker-line'].value='3';
+ elements['tracker-form'].handlers.submit({preventDefault(){}});
+ const flatten=n=>[n.textContent,...n.children.flatMap(flatten)].join(' ');
+ assert.match(flatten(elements['tracker-list']),/A Runner \(KC, ESPN ID 11\)/);
+ const reopened=mount(root,game,storage);
+ // Only the other identical-name player reports a stat; no name-only rebinding.
+ reopened.update(fixture({checkedAt:new Date().toISOString(),players:[player]}));
+ assert.match(flatten(elements['tracker-list']),/ESPN ID 11.*Stat not reported/);
+ reopened.update(fixture({checkedAt:new Date().toISOString(),players:[{...player,id:'11',receptions:2}]}));
+ assert.match(flatten(elements['tracker-list']),/ESPN ID 11.*Reported: 2 receptions/);
 });

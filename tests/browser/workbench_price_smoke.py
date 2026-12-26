@@ -191,6 +191,69 @@ def partial_feed(browser):
         page.close()
 
 
+def navigation_flow(browser):
+    # Real page transitions, entirely local assets and synthetic empty feeds.
+    for width in (320, 390, 430):
+        page = browser.new_page(viewport={"width": width, "height": 844}, is_mobile=True,
+                                has_touch=True, device_scale_factor=1)
+        def handle(route):
+            parsed = urlparse(route.request.url)
+            if parsed.netloc == "site.api.espn.com":
+                route.fulfill(body=json.dumps({"events": []}), content_type="application/json",
+                              headers={"access-control-allow-origin": "*"})
+                return
+            if f"{parsed.scheme}://{parsed.netloc}" != ORIGIN:
+                route.abort()
+                return
+            if parsed.path.startswith("/data/"):
+                route.fulfill(body=json.dumps({"status": "ok", "games": [], "players": [], "teams": [], "markets": [], "checked_at": stamp(0), "updated_at": stamp(0)}), content_type="application/json")
+                return
+            file = ROOT / (parsed.path.lstrip("/") or "index.html")
+            if file.is_file() and file.suffix in {".html", ".js", ".css"}:
+                types = {".html": "text/html", ".js": "application/javascript", ".css": "text/css"}
+                route.fulfill(body=file.read_text(encoding="utf-8"), content_type=types[file.suffix])
+            else:
+                route.fulfill(status=204)
+        page.route("**/*", handle)
+        try:
+            def nav_fits(selector):
+                bar = page.locator(selector)
+                expect(bar).to_be_visible()
+                assert bar.locator("a,button").count() == 4
+                assert bar.evaluate("""el => [...el.querySelectorAll('a,button')].every(b => {
+                    const r=b.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth+1 && r.height>=44 && r.bottom<=innerHeight+1;
+                })"""), (width, page.url)
+            page.goto(f"{ORIGIN}/#odds")
+            nav_fits("nav.mobile-tabs")
+            expect(page.locator("#panel-odds")).to_be_visible()
+            expect(page.get_by_text("More odds tools", exact=True)).to_be_visible()
+            expect(page.locator("#panel-odds details")).not_to_have_attribute("open", "")
+            page.get_by_role("link", name="Open Odds Workbench", exact=False).click()
+            expect(page.get_by_role("heading", name="Odds Workbench", exact=True)).to_be_visible()
+            nav_fits("nav.mobile-sections")
+            page.get_by_role("link", name="Boost & bonus calculator", exact=True).click()
+            expect(page.locator("#panel-rewards")).to_be_visible()
+            expect(page.locator("#tab-more")).to_have_attribute("aria-selected", "true")
+            page.go_back()
+            expect(page.get_by_role("heading", name="Odds Workbench", exact=True)).to_be_visible()
+            page.goto(f"{ORIGIN}/history.html")
+            nav_fits("nav.mobile-sections")
+            page.locator("nav.mobile-sections").get_by_role("link", name="More", exact=True).click()
+            expect(page.locator("#panel-more")).to_be_visible()
+            for label, panel in [("Research","research"),("Project & help","project"),("Rewards","rewards")]:
+                page.get_by_role("link", name=label, exact=True).click()
+                expect(page.locator("#panel-"+panel)).to_be_visible()
+            page.goto(f"{ORIGIN}/?view=weekly-td")
+            expect(page.locator("#weekly-td")).to_be_visible()
+            expect(page.locator("#weekly-td-back")).to_be_visible()
+            page.locator("#weekly-td-back a").click()
+            expect(page.locator("#panel-odds")).to_be_visible()
+            expect(page.locator("#weekly-td-open")).to_be_visible()
+        finally:
+            page.close()
+        print(f"PASS {width}px: four-section navigation, old routes, Workbench to Rewards and browser back")
+
+
 def main():
     with sync_playwright() as playwright:
         executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
@@ -200,6 +263,7 @@ def main():
             compare_snapshot_and_manual(browser)
             print("PASS 390×844: exact market, signed line, source, confirmation, payout math, edit reset, expiry, manual comparison, no overflow or errors")
             partial_feed(browser)
+            navigation_flow(browser)
             print("PASS 390×844 partial feed: game markets usable, missing player prop manual-only, no overflow or errors")
         finally:
             browser.close()
