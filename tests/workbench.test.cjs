@@ -265,10 +265,11 @@ test('full Workbench entry point supports game prices and manual or snapshot com
    {...base,market:'spreads',side:'Home',line:2.5},{...base,market:'totals',side:'Over',line:42.5,event:'Other @ Else',commence_time:stamp(7200000)}]};
  const window=new Elem();const doc=new Elem();doc.getElementById=id=>{assert.ok(fields[id],id+' exists in actual HTML');return fields[id];};
  doc.createElement=()=>new Elem();
- vm.runInNewContext(script,{
+ const context=vm.createContext({
   document:doc,window,Date:BrowserDate,location:{hash:'',search:''},setInterval(){},Option:Opt,URLSearchParams,
   fetch:async url=>({ok:true,json:async()=>url.includes('odds.json')?snapshot:{teams:[],players:[],games:[]}})
  });
+ vm.runInContext(script,context);
  await new Promise(resolve=>setImmediate(resolve));
  const set=(id,value,event='change')=>{fields[id].value=value;fields[id].dispatch(event);};
  assert.equal(fields['slip-game-picker'].options.length,3);
@@ -278,6 +279,49 @@ test('full Workbench entry point supports game prices and manual or snapshot com
  set('slip-market','spreads');
  assert.equal(fields['slip-player'].disabled,true);
  assert.equal(fields['slip-quote'].options.length,3);
+ // A roster-only player may be removed by asynchronous option rendering.
+ set('slip-market','player_reception_yds');
+ vm.runInContext("slipRoster=[{team:'Away',athletes:[{player:'Fixture Player'}]}];renderSlipPlayers();",context);
+ set('slip-player','fixture player');
+ set('slip-manual-name','Fixture Player · Over 49.5','input');
+ set('slip-manual-price','-110','input');
+ vm.runInContext("slipRoster=[{team:'Away',athletes:[{player:'Fixture Player'},{player:'Another Fixture'}]}];renderSlipPlayers();",context);
+ assert.equal(fields['slip-player'].value,'fixture player');
+ assert.equal(fields['slip-manual-name'].value,'Fixture Player · Over 49.5');
+ assert.equal(fields['slip-manual-price'].value,'-110');
+ vm.runInContext("slipRoster=[{team:'Away',athletes:[{player:'Another Fixture'}]}];renderSlipPlayers();",context);
+ assert.equal(fields['slip-player'].value,'');
+ assert.equal(fields['slip-manual-name'].value,'');
+ assert.equal(fields['slip-manual-price'].value,'');
+ assert.match(fields['slip-error'].textContent,/Selection changed/);
+ // Manual draft begins on game A and must not follow a changed game/player/market.
+ set('slip-market','player_reception_yds');
+ set('slip-manual-name','Player A · Over 49.5','input');
+ set('slip-manual-price','-110','input');
+ window.dispatch('focus');
+ assert.equal(fields['slip-manual-price'].value,'-110');
+ assert.equal(fields['slip-manual-name'].value,'Player A · Over 49.5');
+ set('slip-player','runner');
+ assert.equal(fields['slip-manual-price'].value,'');
+ assert.equal(fields['slip-manual-name'].value,'');
+ set('slip-manual-name','Runner · Over 49.5','input');
+ set('slip-manual-price','-110','input');
+ set('slip-game-picker',JSON.stringify(['Other @ Else',now+7200000]));
+ assert.equal(fields['slip-manual-price'].value,'');
+ assert.equal(fields['slip-manual-name'].value,'');
+ set('slip-manual-name','Player B · Over 49.5','input');
+ fields['slip-add-manual'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,0);
+ set('slip-manual-price','110','input');
+ set('slip-manual-name','Player B · Over 50.5','input');
+ assert.equal(fields['slip-manual-price'].value,'');
+ set('slip-manual-price','120','input');
+ fields['slip-add-manual'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,1);
+ assert.match(fields['slip-legs'].children[0].children[1].textContent,/Other @ Else.*T.*Manually entered price/);
+ set('slip-game-picker',JSON.stringify(['Away @ Home',now+3600000]));
+ assert.equal(fields['slip-legs'].children.length,1);
+ set('slip-market','spreads');
  const option=fields['slip-quote'].options.find(o=>o.textContent.includes('-3.5'));
  set('slip-quote',option.value);
  fields['slip-compare'].dispatch('click');
