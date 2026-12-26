@@ -128,4 +128,25 @@ function mountPlayerGameChoices(rows, schedule, upcoming, selected, onChange) {
   document.getElementById('selected-game-clear').onclick = () => { selected.clear(); for (const box of host.querySelectorAll('input')) box.checked = false; refresh(); };
   return choices;
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = {playerGameKey,playerGameChoices,playerGameFilter,upcomingPlayerData};
+// Descriptive context only: exact upcoming matchup, sample dates and explicit denominators.
+function reportedOpponentContext(snapshot,row,now=Date.now()) {
+  const entries=Array.isArray(snapshot?.opponent_contexts)?snapshot.opponent_contexts:[];
+  const matches=entries.filter(c=>c?.event_id===String(row?.event_id)&&c.game_start===row.game_start&&c.opponent===row.opponent);
+  if(matches.length!==1)return null;
+  const c=matches[0], checked=Date.parse(c.history_checked_at), first=Date.parse(c.first_game_date), last=Date.parse(c.last_game_date), start=Date.parse(row.game_start);
+  if(c.status!=='descriptive_only'||!Number.isSafeInteger(c.games)||c.games<3||c.games>8||
+      ![checked,first,last,start].every(Number.isFinite)||checked>now||now-checked>86400000||
+      first>last||last>=checked||last>=start||start<=now||
+      new Date(last).toISOString().slice(0,10)>=new Date(checked).toISOString().slice(0,10)||
+      new Date(last).toISOString().slice(0,10)>=new Date(start).toISOString().slice(0,10))return null;
+  const fields=['passing_yards_allowed','pass_attempts_allowed','receptions_allowed','def_sacks_credited','def_dropbacks_proxy','off_sacks_suffered','off_dropbacks_proxy'];
+  if(!fields.every(k=>Number.isSafeInteger(c[k]))||c.pass_attempts_allowed<=0||c.receptions_allowed<0||
+      c.receptions_allowed>c.pass_attempts_allowed||c.def_sacks_credited<0||c.def_dropbacks_proxy!==c.pass_attempts_allowed+c.def_sacks_credited||
+      c.off_sacks_suffered<0||c.off_dropbacks_proxy<=c.off_sacks_suffered)return null;
+  const dates=new Date(first).toLocaleDateString()+'–'+new Date(last).toLocaleDateString();
+  return {sample:c.games+' reconciled reported games · '+dates+' (not official team totals)',
+    pass:(c.passing_yards_allowed/c.pass_attempts_allowed).toFixed(2)+' gross passing yards allowed per attempt ('+c.passing_yards_allowed+' yards / '+c.pass_attempts_allowed+' attempts)',
+    sacks:(100*c.def_sacks_credited/c.def_dropbacks_proxy).toFixed(1)+'% credited sacks per proxy dropback ('+c.def_sacks_credited+' / '+c.def_dropbacks_proxy+')',
+    offenseSacks:(100*c.off_sacks_suffered/c.off_dropbacks_proxy).toFixed(1)+'% sacks suffered per proxy dropback ('+c.off_sacks_suffered+' / '+c.off_dropbacks_proxy+')'};
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = {playerGameKey,playerGameChoices,playerGameFilter,upcomingPlayerData,reportedOpponentContext};

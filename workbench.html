@@ -58,6 +58,10 @@ select{min-height:44px} .card [hidden]{display:none}
     </select>
     <label for="planner-market">Market preference</label>
     <select id="planner-market"><option value="">All covered markets</option><option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Game total</option><option value="player_anytime_td">Anytime touchdown</option><option value="player_rush_yds">Rushing yards</option><option value="player_reception_yds">Receiving yards</option><option value="player_receptions">Receptions</option></select>
+    <label for="planner-book">Sportsbook preference</label>
+    <select id="planner-book"><option value="">Any sportsbook (may mix)</option></select>
+    <p class="small muted">Unknown sportsbooks cannot satisfy a named-book filter. Quotes with conflicting sportsbook identities are withheld.</p>
+    <p class="small muted" id="planner-handoff-status" role="status" hidden></p><p><a id="planner-back" hidden>Return to selected matchups</a></p>
     <fieldset style="min-width:0"><legend>Choose upcoming games</legend><p class="small muted">Pick at least as many distinct games as legs. Unpriced games are selectable but cannot provide a published selection.</p>
       <button type="button" id="planner-all">Select all upcoming games</button>
       <button type="button" id="planner-clear">Clear</button>
@@ -1082,6 +1086,16 @@ const planner = (() => {
  const choices=new Set();
  let candidate=null;
  let lastGameSignature=null;
+ const rawHandoff=params.get('plannerGames');
+ let handoffPending=rawHandoff!==null;
+ const handoffStatus=get('planner-handoff-status');
+ if(handoffPending){
+  get('parlay-planner').open=true;
+  const back=get('planner-back');back.hidden=false;
+  back.href='./matchups.html?plannerGames='+encodeURIComponent(rawHandoff)+'#selected-game-filter';
+  handoffStatus.hidden=false;
+  handoffStatus.textContent='Checking selected games against the current schedule…';
+ }
  const gameList=()=>slipSchedule.filter(game=>GameIdentity.upcoming(game,Date.now()) && slipSchedule.filter(other=>other.id===game.id).length===1);
  const clearResult=(message='Choose games, leg count and an objective.')=>{
   candidate=null;get('planner-legs').replaceChildren();get('planner-result').textContent=message;get('planner-use').hidden=true;
@@ -1103,18 +1117,77 @@ const planner = (() => {
   const best=[...byGame.values()];
   return best.length>=count?best.sort(ordered).slice(0,count):null;
  }
+ function parseHandoff(raw){
+  try{
+   const rows=JSON.parse(raw);
+   if(!Array.isArray(rows)||rows.length>64||rows.some(row=>!Array.isArray(row)||row.length!==4||typeof row[0]!=='string'||!/^\d+$/.test(row[0])||!Number.isSafeInteger(row[1])||row.slice(2).some(team=>typeof team!=='string'||!GameIdentity.name(team))||GameIdentity.name(row[2])===GameIdentity.name(row[3]))||new Set(rows.map(row=>row[0])).size!==rows.length)return null;
+   return rows;
+  }catch{return null;}
+ }
+ function reconcileHandoff(rows,games,now){
+  const accepted=[],unavailable=[];
+  for(const [id,kickoff,away,home] of rows){
+   const matches=games.filter(game=>game.id===id);
+   if(matches.length!==1){unavailable.push(id+': '+(matches.length?'ambiguous schedule':'missing from schedule'));continue;}
+   const game=matches[0];
+   if(Date.parse(game.start)!==kickoff){unavailable.push(id+': kickoff changed');continue;}
+   if(GameIdentity.name(game.away?.name)!==GameIdentity.name(away)||GameIdentity.name(game.home?.name)!==GameIdentity.name(home)){unavailable.push(id+': ordered teams changed');continue;}
+   if(!GameIdentity.upcoming(game,now)){unavailable.push(id+': started, not upcoming or stale');continue;}
+   accepted.push(game);
+  }
+  return {accepted,unavailable};
+ }
+ function bookIdentities(row){
+  const aliases={fanduelsportsbook:'fanduel',draftkingssportsbook:'draftkings',betmgmsportsbook:'betmgm',caesarssportsbook:'caesars'};
+  return new Set([row.bookmaker,row.bookmaker_title,row.sportsbook].filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim().toLowerCase().replace(/[^a-z0-9]/g,'')).filter(key=>key&&!['unknown','unknownlegacy','unavailable','na','none','null'].includes(key)).map(key=>aliases[key]||key));
+ }
+ function bookKey(row){
+  const identities=bookIdentities(row);
+  return identities.size===1?[...identities][0]:'';
+ }
+ function bookLabel(row){
+  const key=bookKey(row);
+  if(!key)return 'Unknown sportsbook';
+  return ({fanduel:'FanDuel',draftkings:'DraftKings',betmgm:'BetMGM',caesars:'Caesars'})[key]
+   || key;
+ }
+ function filterBook(groups,book){return groups.map(group=>group.filter(item=>bookIdentities(item.row).size<=1&&(!book||bookKey(item.row)===book)));}
+ function bookSummary(items){
+  const books=new Set(items.map(item=>bookKey(item.row)));
+  return books.size===1&&!books.has('')?'Single sportsbook: '+bookLabel(items[0].row):books.size===1?'Unknown sportsbook; same-book eligibility unverified':'Mixed sportsbooks'+(books.has('')?' (includes unknown)':'');
+ }
  function candidates(){
   if(!slipScheduleReady)return [];
   const market=get('planner-market').value,now=Date.now();
   return gameList().filter(game=>choices.has(gameKey(game))).map(game=>{
    const resolved=GameIdentity.resolve(game,slipSchedule,slipData,now);
-   const rows=resolved.rows.filter(row=>(!market||row.market===market)&&publishedProps.includes(row)&&publishedFresh(row,now)&&boundQuoteCurrent(row,game,now));
+   const rows=resolved.rows.filter(row=>(!market||row.market===market)&&publishedProps.includes(row)&&bookIdentities(row).size<=1&&publishedFresh(row,now)&&boundQuoteCurrent(row,game,now));
    return rows.map(row=>({game,row,key:canonicalQuoteKey(row,game)+'|'+providerQuoteKey(row)+'|'+row.odds}));
   });
  }
+ function refreshBooks(){
+  const picker=get('planner-book'),before=picker.value,priorLabel=picker.selectedOptions[0]?.textContent;
+  const books=new Map();
+  for(const item of candidates().flat()){const key=bookKey(item.row);if(key&&!books.has(key))books.set(key,bookLabel(item.row));}
+  picker.replaceChildren(new Option('Any sportsbook (may mix)',''),...[...books].sort((a,b)=>a[1].localeCompare(b[1])).map(([key,label])=>new Option(label,key)));
+  if(before&&!books.has(before))picker.add(new Option((priorLabel||before).replace(/ · no eligible quotes$/,'')+' · no eligible quotes',before));
+  picker.value=before;
+ }
  function refresh(){
+  if(handoffPending){
+   const requested=parseHandoff(rawHandoff);
+   if(requested===null){handoffPending=false;handoffStatus.textContent='Game handoff invalid; no games preselected.';}
+   else if(slipScheduleReady){
+    const result=reconcileHandoff(requested,slipSchedule,Date.now());
+    for(const game of result.accepted)choices.add(gameKey(game));
+    handoffPending=false;
+    handoffStatus.textContent=result.accepted.length+' of '+requested.length+' requested games selected. '+(result.unavailable.length?'Unavailable: '+result.unavailable.join('; ')+'. ':'')+'Nothing has been added to your calculator.';
+   }else if(slipScheduleAttempted){handoffStatus.textContent='Verified upcoming schedule unavailable; no games preselected. Waiting for a valid schedule.';}
+  }
   const games=gameList(), root=get('planner-games'), eligible=new Set(games.map(gameKey));
-  for(const key of choices)if(!eligible.has(key))choices.delete(key);
+  const removed=[];
+  for(const key of choices)if(!eligible.has(key)){choices.delete(key);removed.push(JSON.parse(key)[2]);}
+  if(removed.length){handoffStatus.hidden=false;handoffStatus.textContent='Removed unavailable or changed games: '+removed.join('; ')+'. Reselect only after reviewing the updated schedule.';}
   const signature=JSON.stringify(games.map(game=>[gameKey(game),choices.has(gameKey(game))]));
   if(signature!==lastGameSignature){
   root.replaceChildren();
@@ -1122,34 +1195,38 @@ const planner = (() => {
    const key=gameKey(game),line=document.createElement('label'),input=document.createElement('input');
    input.type='checkbox';input.checked=choices.has(key);input.style.width='auto';input.style.marginRight='.6rem';
    line.style.display='block';line.style.minHeight='44px';
-   input.addEventListener('change',()=>{if(input.checked)choices.add(key);else choices.delete(key);clearResult();});
+   input.addEventListener('change',()=>{if(input.checked)choices.add(key);else choices.delete(key);handoffPending=false;refreshBooks();clearResult();});
    line.append(input,document.createTextNode(GameIdentity.event(game)+' · '+new Date(game.start).toLocaleString()));root.append(line);
   }
   if(!games.length)root.textContent='No verified upcoming games are available yet.';
   lastGameSignature=signature;
   }
-  if(candidate&&!candidate.every(item=>boundQuoteCurrent(item.row,item.game,Date.now())&&publishedFresh(item.row)))clearResult('The game schedule or snapshot changed. Build again.');
+  refreshBooks();
+  if(candidate&&!candidate.every(item=>choices.has(gameKey(item.game))&&boundQuoteCurrent(item.row,item.game,Date.now())&&publishedFresh(item.row)))clearResult('The game schedule or snapshot changed. Build again.');
  }
  function build(){
   clearResult();
   const goal=get('planner-goal').value,count=Number(get('planner-count').value);
   if(goal==='chance'){clearResult('Most likely to hit is unavailable: no validated joint outcome model. Choose a price-only objective or enter selections manually.');return;}
   if(goal==='payout'){clearResult('Best combined payout is unavailable without actual combined-ticket quotes for comparison. Choose a price-only objective or use the exact combined-price calculator.');return;}
-  const groups=candidates(),priced=groups.filter(group=>group.length).length;
+  refresh();
+  const book=get('planner-book').value;
+  const groups=filterBook(candidates(),book),priced=groups.filter(group=>group.length).length;
+  const scope=book?' at '+get('planner-book').selectedOptions[0].textContent:' across available sportsbooks';
   candidate=shortlist(groups,count,goal);
-  if(!candidate){clearResult('No eligible '+count+'-leg result. '+priced+' selected upcoming games have eligible individual prices for this market. Choose more games or fewer legs. To explore multiple legs from one game, use the individual selection or manual controls below.');return;}
+  if(!candidate){clearResult('No eligible '+count+'-leg result. '+priced+' selected upcoming games have eligible individual prices for this market'+scope+'. Choose more games or fewer legs. To explore multiple legs from one game, use the individual selection or manual controls below.');return;}
   for(const {game,row} of candidate){
    const item=document.createElement('li'),name=document.createElement('strong'),meta=document.createElement('div');
    name.textContent=GameIdentity.event(game)+' · '+slipLabel(row)+' · '+slipAmerican(row.odds);
    meta.className='muted small';meta.textContent='Individual conditional break-even '+(100/slipDecimal(row.odds)).toFixed(1)+'% (not predicted chance) · '+quoteSource(row);
    item.append(name,meta);get('planner-legs').append(item);
   }
-  get('planner-result').textContent='Price-only shortlist: '+count+' distinct games, '+priced+' eligible selected games. Ranked by individual listed prices only. No joint probability or combined price is available.';
+  get('planner-result').textContent='Price-only shortlist: '+count+' distinct games, '+priced+' eligible selected games. '+bookSummary(candidate)+'. Ranked by individual listed prices only. No joint probability or combined price is available.';
   get('planner-use').hidden=false;
  }
  function use(){
   if(slip.length){get('planner-result').textContent='Your calculator already contains selections. Remove them manually before copying this shortlist; nothing was changed.';return;}
-  if(!candidate||!candidate.every(item=>choices.has(gameKey(item.game))&&boundQuoteCurrent(item.row,item.game,Date.now())&&publishedFresh(item.row))){clearResult('The selected prices are no longer eligible. Build again.');return;}
+  if(!candidate||!candidate.every(item=>choices.has(gameKey(item.game))&&boundQuoteCurrent(item.row,item.game,Date.now())&&publishedFresh(item.row)&&(!get('planner-book').value||bookKey(item.row)===get('planner-book').value))){clearResult('The selected prices are no longer eligible. Build again.');return;}
   const legs=candidate.map(({game,row})=>({label:slipLabel(row),game:game.id+'|'+new Date(game.start).toISOString(),key:providerQuoteKey(row),
    semanticKey:canonicalQuoteKey(row,game),exactKey:exactLegacyKey(row,row.event,Date.parse(row.commence_time)),price:row.odds,kind:'published',row,espnGame:game,
    source:row.event+' · ESPN kickoff '+new Date(game.start).toISOString()+' · Provider kickoff '+new Date(row.commence_time).toISOString()+' · '+quoteSource(row)}));
@@ -1158,14 +1235,15 @@ const planner = (() => {
   get('planner-result').textContent='Selections copied to calculator. Enter the exact combined price yourself. No predicted chance or combined quote was inferred.';
   get('planner-use').hidden=true;
  }
- get('planner-all').addEventListener('click',()=>{for(const game of gameList())choices.add(gameKey(game));refresh();clearResult();});
- get('planner-clear').addEventListener('click',()=>{choices.clear();refresh();clearResult();});
- for(const id of ['planner-count','planner-goal','planner-market'])get(id).addEventListener('change',()=>clearResult());
+ get('planner-all').addEventListener('click',()=>{handoffPending=false;for(const game of gameList())choices.add(gameKey(game));refresh();clearResult();});
+ get('planner-clear').addEventListener('click',()=>{handoffPending=false;choices.clear();refresh();clearResult();});
+ for(const id of ['planner-count','planner-goal','planner-market','planner-book'])get(id).addEventListener('change',()=>{refreshBooks();clearResult();});
  get('planner-build').addEventListener('click',build);get('planner-use').addEventListener('click',use);
  get('parlay-planner').addEventListener('toggle',refresh);
  new MutationObserver(()=>{if(get('parlay-planner').open)refresh();}).observe(get('slip-game-picker'),{childList:true});
  window.addEventListener('focus',()=>{if(get('parlay-planner').open)refresh();});
  setInterval(()=>{if(get('parlay-planner').open)refresh();},60000);
+ if(rawHandoff!==null)refresh();
  return {shortlist};
 })();
 </script></body></html>

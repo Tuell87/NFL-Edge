@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote as urlquote
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -65,7 +65,7 @@ FIXTURE = {
 }
 
 
-def open_workbench(browser, data):
+def open_workbench(browser, data, suffix=""):
     page = browser.new_page(viewport=VIEWPORT, is_mobile=True, has_touch=True, device_scale_factor=1)
     errors = []
     unexpected_requests = []
@@ -83,9 +83,9 @@ def open_workbench(browser, data):
             unexpected_requests.append(route.request.url)
             route.abort()
             return
-        if parsed.path in {"/workbench.html","/game.html"}:
+        if parsed.path in {"/workbench.html","/game.html","/matchups.html"}:
             route.fulfill(body=(ROOT / parsed.path.lstrip("/")).read_text(encoding="utf-8"), content_type="text/html")
-        elif parsed.path in {"/game-identity.js","/live-scoreboard.js","/live-game.js","/live-prop-tracker.js"}:
+        elif parsed.path in {"/game-identity.js","/live-scoreboard.js","/live-game.js","/live-prop-tracker.js","/search-choices.js"}:
             route.fulfill(body=(ROOT / parsed.path.lstrip("/")).read_text(),content_type="application/javascript")
         elif parsed.path == "/mobile-navigation.css":
             route.fulfill(body=(ROOT / "mobile-navigation.css").read_text(encoding="utf-8"), content_type="text/css")
@@ -97,6 +97,8 @@ def open_workbench(browser, data):
                 {"id":"1002","start":stamp(7200),"state":"pre","away":{"name":"Else Team","abbreviation":"EL"},"home":{"name":"Another Team","abbreviation":"AN"}},
                 {"id":"1003","start":stamp(10800),"state":"pre","away":{"name":"No Price Team","abbreviation":"NP"},"home":{"name":"No Quote Team","abbreviation":"NQ"}}
             ]}),content_type="application/json")
+        elif parsed.path == "/data/matchups.json":
+            route.fulfill(body=json.dumps({"status":"ok","checked_at":stamp(0),"matchups":[]}),content_type="application/json")
         elif parsed.path in {"/data/rosters.json", "/data/players.json", "/data/td_context.json"}:
             route.fulfill(
                 body=json.dumps({"status": "ok", "teams": [], "players": [], "games": []}),
@@ -109,7 +111,7 @@ def open_workbench(browser, data):
             route.abort()
 
     page.route("**/*", handle)
-    page.goto(f"{ORIGIN}/workbench.html", wait_until="domcontentloaded")
+    page.goto(f"{ORIGIN}/workbench.html{suffix}", wait_until="domcontentloaded")
     page.wait_for_function("!document.querySelector('#slip-feed').textContent.startsWith('Loading')")
     expect(page.get_by_role("heading", name="Odds Workbench", exact=True)).to_be_visible()
     return page, errors, unexpected_requests
@@ -429,6 +431,73 @@ def planner_flow(browser):
         page.close()
 
 
+def planner_handoff_flow(browser):
+    import copy
+    fixture=copy.deepcopy(FIXTURE)
+    other=quote("totals","Over",46.5,240,event="Else Team @ Another Team",start=7200)
+    other["bookmaker"]="draftkings"
+    fixture["game_markets"].append(other)
+    first=quote("h2h","Away Team",None,150)
+    first["bookmaker"]="Draft Kings"
+    fixture["game_markets"].append(first)
+    unknown=quote("totals","Over",46.5,400,event="Else Team @ Another Team",start=7200)
+    unknown.pop("bookmaker")
+    fixture["game_markets"].append(unknown)
+    conflict=quote("totals","Under",46.5,900,event="Else Team @ Another Team",start=7200)
+    conflict["bookmaker"]="draftkings"
+    conflict["bookmaker_title"]="FanDuel"
+    fixture["game_markets"].append(conflict)
+    suffix="?plannerGames="+urlquote(json.dumps([["1001",millis(3600),"Away Team","Home Team"],["1003",millis(10800),"No Price Team","No Quote Team"]]))+"#parlay-planner"
+    page,errors,unexpected=open_workbench(browser,fixture,suffix)
+    try:
+        expect(page.locator("#planner-handoff-status")).to_contain_text("2 of 2")
+        expect(page.locator("#planner-games input:checked")).to_have_count(2)
+        expect(page.locator("#planner-legs li")).to_have_count(0)
+        expect(page.locator("#slip-legs li")).to_have_count(0)
+        page.locator("#planner-count").select_option("2")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("1 selected upcoming games")
+        page.locator("#planner-back").click()
+        expect(page.locator("#selected-game-options input:checked")).to_have_count(2)
+        page.locator("#planner-handoff").click()
+        expect(page.locator("#planner-handoff-status")).to_contain_text("2 of 2")
+        page.locator("#planner-all").click()
+        page.locator("#planner-count").select_option("2")
+        page.locator("#planner-goal").select_option("long")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("Mixed sportsbooks (includes unknown)")
+        page.locator("#planner-book").select_option("draftkings")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("Single sportsbook: DraftKings")
+        expect(page.locator("#planner-legs")).not_to_contain_text("+900")
+        page.locator("#planner-count").select_option("3")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("2 selected upcoming games")
+        assert page.locator("#planner-book option[value='']").count()==1
+        assert page.locator("#planner-book option[value='unknown']").count()==0
+        no_overflow(page)
+        assert not errors,errors
+        assert not unexpected,unexpected
+    finally: page.close()
+    suffix="?plannerGames="+urlquote(json.dumps([["1001",millis(3601),"Away Team","Home Team"],["1003",millis(10800),"No Price Team","No Quote Team"]]))
+    page,errors,unexpected=open_workbench(browser,{},suffix)
+    try:
+        expect(page.locator("#planner-handoff-status")).to_contain_text("kickoff changed")
+        expect(page.locator("#planner-games input:checked")).to_have_count(1)
+        expect(page.locator("#planner-book option")).to_have_count(1)
+    finally: page.close()
+    suffix="?plannerGames="+urlquote(json.dumps([["1001",millis(3600),"Wrong Team","Home Team"]]))
+    page,errors,unexpected=open_workbench(browser,fixture,suffix)
+    try:
+        expect(page.locator("#planner-handoff-status")).to_contain_text("ordered teams changed")
+        expect(page.locator("#planner-games input:checked")).to_have_count(0)
+        page.locator("#planner-back").click()
+        expect(page.locator("#planner-handoff-status")).to_contain_text("unavailable or changed")
+        expect(page.locator("#selected-game-options input:checked")).to_have_count(0)
+        expect(page.locator("#selected-game-status")).to_contain_text("No games selected")
+    finally: page.close()
+
+
 def main():
     with sync_playwright() as playwright:
         executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
@@ -441,6 +510,7 @@ def main():
             manual_scope_binding(browser)
             game_workbench_roundtrip(browser)
             planner_flow(browser)
+            planner_handoff_flow(browser)
             navigation_flow(browser)
             print("PASS 390×844 partial feed: game markets usable, missing player prop manual-only, no overflow or errors")
         finally:
