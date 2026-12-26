@@ -205,6 +205,7 @@ jobs:
           cp game.html _site/game.html
           cp search-choices.js _site/search-choices.js
           cp live-scoreboard.js _site/live-scoreboard.js
+          cp game-identity.js _site/game-identity.js
           cp live-game.js _site/live-game.js
           cp live-prop-tracker.js _site/live-prop-tracker.js
           cp mobile-navigation.css _site/mobile-navigation.css
