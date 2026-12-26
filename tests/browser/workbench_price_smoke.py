@@ -191,6 +191,62 @@ def partial_feed(browser):
         page.close()
 
 
+def manual_scope_binding(browser):
+    page, errors, unexpected = open_workbench(browser, FIXTURE)
+    try:
+        game = page.get_by_label("Game", exact=True)
+        market = page.get_by_label("Market", exact=True)
+        manual = page.locator("#slip-manual")
+        label = page.locator("#slip-manual-name")
+        price = page.locator("#slip-manual-price")
+        add = page.get_by_role("button", name="Add manual selection", exact=True)
+        one = json.dumps(["Away Team @ Home Team", millis(3600)], separators=(",", ":"))
+        two = json.dumps(["Else Team @ Another Team", millis(7200)], separators=(",", ":"))
+        game.select_option(one)
+        market.select_option("player_reception_yds")
+        expect(manual).to_have_attribute("open", "")
+        label.fill("Player A · Over 49.5")
+        price.fill("-110")
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(label).to_have_value("Player A · Over 49.5")
+        expect(price).to_have_value("-110")
+        page.get_by_label("Choose a player (player props only)", exact=True).select_option("a runner")
+        expect(label).to_have_value("")
+        expect(price).to_have_value("")
+        label.fill("A Runner · Over 49.5")
+        price.fill("-110")
+        game.select_option(two)
+        expect(label).to_have_value("")
+        expect(price).to_have_value("")
+        label.fill("Player B · Over 49.5")
+        add.click()
+        expect(page.locator("#slip-legs li")).to_have_count(0)
+        price.fill("110")
+        label.fill("Player B · Over 50.5")
+        expect(price).to_have_value("")
+        price.fill("120")
+        add.click()
+        expect(page.locator("#slip-legs li")).to_have_count(1)
+        expect(page.locator("#slip-legs li").first).to_contain_text("Else Team @ Another Team")
+        expect(page.locator("#slip-legs li").first).to_contain_text("Player B · Over 50.5 · +120")
+        label.fill("Another Player · Over 40.5")
+        price.fill("150")
+        market.select_option("player_rush_yds")
+        expect(price).to_have_value("")
+        expect(page.locator("#slip-legs li")).to_have_count(1)
+        # Deliberately unscoped free-form remains available.
+        game.select_option("")
+        label.fill("An exact game · another side · Over 40.5")
+        price.fill("130")
+        add.click()
+        expect(page.locator("#slip-legs li")).to_have_count(2)
+        assert not errors, errors
+        assert not unexpected, unexpected
+        no_overflow(page)
+    finally:
+        page.close()
+
+
 def navigation_flow(browser):
     # Real page transitions, entirely local assets and synthetic empty feeds.
     for width in (320, 390, 430):
@@ -294,6 +350,7 @@ def main():
             compare_snapshot_and_manual(browser)
             print("PASS 390×844: exact market, signed line, source, confirmation, payout math, edit reset, expiry, manual comparison, no overflow or errors")
             partial_feed(browser)
+            manual_scope_binding(browser)
             navigation_flow(browser)
             print("PASS 390×844 partial feed: game markets usable, missing player prop manual-only, no overflow or errors")
         finally:

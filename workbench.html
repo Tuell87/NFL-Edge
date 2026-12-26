@@ -66,6 +66,7 @@ select{min-height:44px} .card [hidden]{display:none}
   </div>
   <details class="slip-manual" id="slip-manual">
     <summary>Enter a line manually</summary>
+    <p id="slip-manual-scope" class="muted small" role="status"></p>
     <label for="slip-manual-name">Exact selection (game, side or player, market and line)</label>
     <input id="slip-manual-name" maxlength="160" placeholder="Team A vs Team B · Over 45.5">
     <label for="slip-manual-price">American odds</label>
@@ -726,6 +727,8 @@ function renderSlipPlayers() {
  const players = slipPlayerOptions(slipRoster, props, slipGameFilter);
  picker.replaceChildren(new Option('All players', ''), ...players.map(name => new Option(name, slipSearchKey(name))));
  picker.value = players.some(name => slipSearchKey(name) === selected) ? selected : '';
+ // A feed refresh may remove a selected player; unchanged rerenders preserve the draft.
+ if (picker.value !== selected) resetManualScope();
 }
 
 function filterSlipProps(options = {}) {
@@ -776,37 +779,86 @@ async function loadSlipProps() {
  }
 }
 
+let manualPriceBinding = null;
+let manualDraftSelection = '';
+let manualLastScope = null;
+function manualGameIdentity() {
+ return slipGameFilter && Number.isFinite(slipKickoffFilter)
+  ? slipGameFilter + '|' + new Date(slipKickoffFilter).toISOString() : '';
+}
+function manualScopeKey() {
+ return JSON.stringify([slipGameFilter, Number.isFinite(slipKickoffFilter) ? slipKickoffFilter : null,
+  $('slip-market').value, $('slip-player').value, $('slip-search').value]);
+}
+function manualQuoteKey() {
+ return JSON.stringify([manualScopeKey(), $('slip-manual-name').value.trim()]);
+}
+function showManualScope() {
+ const game = manualGameIdentity();
+ $('slip-manual-scope').textContent = game ? 'Game: ' + slipGameFilter + ' · ' + new Date(slipKickoffFilter).toISOString()
+   + '. Enter the exact player or side, market and threshold; then enter the price.'
+  : slipGameFilter ? 'This game has no exact kickoff. Clear the game filter before entering an unscoped selection.'
+  : 'No game selected. Include the exact game, player or side, market and line before entering the price.';
+}
+function invalidateManualPrice() {
+ if ($('slip-manual-price').value || manualPriceBinding) {
+  $('slip-manual-price').value = '';
+  $('slip-error').textContent = 'Selection changed. Enter a fresh price for the new exact selection.';
+ }
+ manualPriceBinding = null;
+}
+function resetManualScope(previous = manualLastScope) {
+ if (manualScopeKey() !== previous) {
+  invalidateManualPrice();
+  $('slip-manual-name').value = '';
+  manualDraftSelection = '';
+ }
+ manualLastScope = manualScopeKey();
+ showManualScope();
+}
+$('slip-manual-name').addEventListener('input', () => {
+ const label = $('slip-manual-name').value.trim();
+ if (label !== manualDraftSelection) invalidateManualPrice();
+ manualDraftSelection = label;
+ manualLastScope = manualScopeKey();
+});
+$('slip-manual-price').addEventListener('input', () => {
+ manualPriceBinding = {key:manualQuoteKey(), price:$('slip-manual-price').value};
+ manualLastScope = manualScopeKey();
+ $('slip-error').textContent = '';
+});
 $('slip-clear-game').addEventListener('click', () => {
+ const previous = manualScopeKey();
  slipGameFilter = '';
  slipKickoffFilter = NaN;
  $('slip-game-picker').value = '';
  $('slip-game-scope').hidden = true;
  renderSlipPlayers();
  filterSlipProps();
+ resetManualScope(previous);
  $('slip-player').focus();
 });
 $('slip-game-picker').addEventListener('change', () => {
+ const previous = manualScopeKey();
  const value = $('slip-game-picker').value;
  [slipGameFilter,slipKickoffFilter] = value ? JSON.parse(value) : ['',NaN];
  $('slip-game-name').textContent = slipGameFilter;
  $('slip-game-scope').hidden = !slipGameFilter;
  renderSlipPlayers();
  filterSlipProps();
+ resetManualScope(previous);
  if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
 });
 $('slip-player').addEventListener('change', () => {
- const picker = $('slip-player');
  $('slip-search').value = '';
  filterSlipProps();
- if (picker.value && $('slip-quote').options.length === 1) {
-  const name = picker.selectedOptions[0].textContent;
-  $('slip-manual-name').value = $('slip-market').value === slipTdMarket ? name + ' anytime touchdown' : name;
-  $('slip-manual').open = true;
- }
+ resetManualScope();
+ if ($('slip-player').value && $('slip-quote').options.length === 1) $('slip-manual').open = true;
 });
 $('slip-search').addEventListener('input', () => {
  $('slip-player').value = '';
  filterSlipProps();
+ resetManualScope();
 });
 function syncSlipMarketControls() {
  const gameOnly = ['h2h','spreads','totals'].includes($('slip-market').value);
@@ -814,7 +866,7 @@ function syncSlipMarketControls() {
  if (gameOnly) $('slip-player').value = '';
 }
 $('slip-market').addEventListener('change', () => {
- syncSlipMarketControls(); filterSlipProps();
+ syncSlipMarketControls(); filterSlipProps(); resetManualScope();
  if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
 });
 $('slip-quote').addEventListener('change', () => {
@@ -848,9 +900,24 @@ $('slip-add-manual').addEventListener('click', () => {
   $('slip-error').textContent = 'Enter an exact selection and valid American odds.';
   return;
  }
- if (addSlipLeg({label, price, game: '', key: 'manual:' + slipSearchKey(label), source: 'Manually entered price'})) {
+ const game = manualGameIdentity();
+ if (slipGameFilter && !game) {
+  $('slip-error').textContent = 'Choose an exact game and kickoff, or clear the game filter.';
+  return;
+ }
+ if (!manualPriceBinding || manualPriceBinding.key !== manualQuoteKey()
+     || manualPriceBinding.price !== $('slip-manual-price').value) {
+  invalidateManualPrice();
+  $('slip-error').textContent = 'Enter a fresh price for this exact selection.';
+  return;
+ }
+ const gameLabel = game ? slipGameFilter + ' · ' + new Date(slipKickoffFilter).toISOString() : '';
+ if (addSlipLeg({label, price, game, key: 'manual:' + JSON.stringify([game,slipSearchKey(label)]),
+  source: (gameLabel ? gameLabel + ' · ' : '') + 'Manually entered price'})) {
   $('slip-manual-name').value = '';
   $('slip-manual-price').value = '';
+  manualDraftSelection = '';
+  manualPriceBinding = null;
  }
 });
 for (const id of ['slip-stake', 'slip-combined-price']) $(id).addEventListener('input', renderSlip);
@@ -886,6 +953,8 @@ if (selection && slipPriceValid(price)) {
 
 renderSlip();
 syncSlipMarketControls();
+manualLastScope = manualScopeKey();
+showManualScope();
 renderPriceCheck();
 loadSlipProps();
 playerFeed('rosters').then(data => {
