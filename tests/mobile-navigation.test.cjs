@@ -106,3 +106,33 @@ test('More keeps direct links to all legacy sections',()=>{
  assert.match(home,/const primary=sub\?'more'/);
  assert.match(home,/hidden=id!==sub/);
 });
+
+test('all legacy primary mobile navigation bars use one ordered four-section route map',()=>{
+ const pages=['compare','dashboard','evaluation','feed-integrity','history-quality','history','holdout','home-next','legacy-demo','market-audit','market','matchups','odds','opponent-evaluation','opponent-holdout','opponent-rolling','opponent-seasons','probabilities','roster-quality','game','workbench'];
+ for(const name of pages){
+  const html=fs.readFileSync(name+'.html','utf8');
+  assert.match(html,/href="\.\/mobile-navigation\.css"/,name);
+  const nav=html.match(/<nav class="mobile-sections compact-sections"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav,name);
+  assert.deepEqual([...nav[1].matchAll(/href="\.\/#([^" ]+)"[^>]*>([^<]+)</g)].map(m=>[m[1],m[2]]),
+   [['games','Games'],['players','Players'],['odds','Workbench'],['more','More']],name);
+  assert.equal((nav[1].match(/aria-current="true"/g)||[]).length,1,name);
+ }
+});
+test('compact odds hub retains direct tools, original hashes and weekly-board paths',()=>{
+ const primary=home.indexOf('Open Odds Workbench →');
+ const advanced=home.indexOf('<summary><strong>More odds tools</strong></summary>');
+ assert.ok(primary>0 && advanced>primary);
+ const tools=home.slice(advanced,home.indexOf('</details>',advanced));
+ for(const href of ['./odds.html','./workbench.html#advanced-calculator','./market.html','./market-audit.html','#rewards'])
+  assert.ok(tools.includes(`href="${href}"`), href);
+ assert.match(home,/href="\.\/\?view=weekly-td"/);
+ assert.match(home,/id="td-workbench"/); assert.match(home,/id="weekly-td"/);
+ for(const name of ['compare','evaluation','legacy-demo']){
+  const html=fs.readFileSync(name+'.html','utf8');
+  assert.ok(html.includes('href="./#games"'),name);
+  assert.ok(!html.includes('href="./home-next.html"'),name);
+ }
+ assert.ok(fs.existsSync('home-next.html'));
+ assert.match(fs.readFileSync('workbench.html','utf8'),/href="\.\/#rewards">Boost &amp; bonus calculator/);
+});

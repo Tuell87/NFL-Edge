@@ -42,6 +42,7 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
   <h1 id="title">Game matchup</h1>
   <p id="game-status" role="status">Loading matchup…</p>
   <button id="refresh-game" type="button">Refresh score</button>
+  <p id="tracker-jump" hidden><a href="#prop-tracker">Track a prop ↓</a></p>
   <div id="pregame" class="game-day-grid" hidden>
     <section id="availability" aria-labelledby="availability-heading">
       <h2 id="availability-heading">Player availability</h2>
@@ -76,9 +77,9 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
     <div id="scores" class="scores"></div>
     <a id="espn-game" hidden>Game details on ESPN</a>
   </section>
-  <p id="live-stat-jumps" hidden><a href="#live-game-stats">Current player stats ↓</a> · <a href="#prop-tracker">Live prop watchlines ↓</a></p>
+  <p id="live-stat-jumps" hidden><a href="#live-game-stats">Current player stats ↓</a></p>
   <section id="prop-tracker" aria-labelledby="prop-tracker-heading" hidden>
-    <h2 id="prop-tracker-heading">Live prop watchlines</h2>
+    <h2 id="prop-tracker-heading">Prop watchlines</h2>
     <p>Watch a stat threshold you enter against ESPN’s reported totals. No live sportsbook price, hit chance or settlement is verified here.</p>
     <p id="tracker-readout" class="muted" role="status">Waiting for reported players from ESPN.</p>
     <form id="tracker-form">
@@ -100,8 +101,9 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
       <button id="tracker-add" type="submit" disabled>Add watchline</button>
     </form>
     <p id="tracker-message" class="muted" role="status"></p>
+    <p id="tracker-storage" class="muted" role="status"></p>
     <ul id="tracker-list" aria-label="Your watchlines"></ul>
-    <p class="muted">Reported totals can change with stat corrections. Touchdown categories are distinct from anytime-touchdown grading. Your watchlines stay in this tab for this game.</p>
+    <p class="muted">Reported totals can change with stat corrections. Touchdown categories are distinct from anytime-touchdown grading. </p>
   </section>
   <section id="live-game-stats" hidden></section>
   <section id="team-box" hidden>
@@ -484,9 +486,15 @@ async function loadMatchup() {
     $('game-status').textContent = 'This matchup is outside the current schedule snapshot.';
     return;
   }
-  let trackerStorage;
-  try {trackerStorage=window.sessionStorage;} catch {}
-  livePropTracker=LivePropTracker.mount($('prop-tracker'),game,trackerStorage);
+  let trackerStorage,legacyTrackerStorage;
+  try {trackerStorage=window.localStorage;} catch {}
+  try {legacyTrackerStorage=window.sessionStorage;} catch {}
+  livePropTracker=LivePropTracker.mount($('prop-tracker'),game,trackerStorage,legacyTrackerStorage);
+  $('tracker-jump').hidden=false;
+  if(game.state==='pre' && Date.parse(game.start)>Date.now()){
+    fetch('./data/rosters.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('Roster unavailable');return r.json();})
+      .then(data=>livePropTracker.updateRoster(data)).catch(()=>livePropTracker.updateRoster(null));
+  }
   $('title').textContent = game.away.name + ' at ' + game.home.name;
   const start = new Date(game.start);
   $('game-status').textContent = (game.status || 'Scheduled') + ' · '
