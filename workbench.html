@@ -19,6 +19,17 @@ select{min-height:44px} .card [hidden]{display:none}
 .slip-totals{display:grid;gap:8px}
 .slip-totals div{display:flex;justify-content:space-between;gap:8px}
 .slip-totals dd{margin:0;font-weight:700;color:#56e5b4}
+.quote-actions{display:flex;flex-wrap:wrap;gap:8px}.quote-actions button{min-height:44px}
+#slip-compare,#price-check-clear{background:#34485e}button:disabled{opacity:.55;cursor:not-allowed}
+#price-check summary{cursor:pointer;min-height:44px;padding:12px 0}
+#price-check-reference{overflow-wrap:anywhere;margin:10px 0}
+.quote-confirm{display:flex;align-items:flex-start;gap:10px;min-height:44px;line-height:1.4}
+.quote-confirm input{width:22px;height:22px;flex:0 0 22px;margin:0}
+.quote-result{border:1px solid #34485e;border-radius:10px;padding:12px;min-width:0}
+.quote-result p{margin:6px 0;overflow-wrap:anywhere}
+#price-check .grid>div{min-width:0}
+#price-check .quote-result .stat{font-size:24px}
+#price-check-result{overflow-wrap:anywhere}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body>
 <nav class="mobile-sections compact-sections" aria-label="Main site sections">
@@ -34,24 +45,29 @@ select{min-height:44px} .card [hidden]{display:none}
   <p class="muted small">Browse published individual prices or enter odds manually. No combination probability or combined price is inferred from individual legs.</p>
   <p id="slip-game-scope" hidden><span id="slip-game-name"></span> <button type="button" id="slip-clear-game">Show all games</button></p>
   <p><a href="./#odds">Anytime TD by Game</a></p>
-  <label for="slip-player">Choose a player</label>
+  <label for="slip-game-picker">Game</label>
+  <select id="slip-game-picker"><option value="">All games with published prices</option></select>
+  <label for="slip-market">Market</label>
+  <select id="slip-market"><option value="">All published markets</option><option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Game total</option><option value="player_anytime_td">Anytime touchdown</option><option value="player_rush_yds">Rushing yards</option><option value="player_reception_yds">Receiving yards</option></select>
+  <label for="slip-player">Choose a player (player props only)</label>
   <select id="slip-player"><option value="">All players</option></select>
   <details>
-    <summary>Search by name or prop</summary>
-    <label for="slip-search">Search by name or prop</label>
+    <summary>Search by team, player or market</summary>
+    <label for="slip-search">Search by team, player or market</label>
     <input id="slip-search" type="search" placeholder="Try Ja’Marr Chase" autocomplete="off">
   </details>
-  <label for="slip-market">Market</label>
-  <select id="slip-market"><option value="">All published player props</option><option value="player_anytime_td">Anytime touchdown</option></select>
   <label for="slip-quote">Published selection</label>
   <select id="slip-quote"><option value="">Choose a selection</option></select>
   <p class="muted small" id="slip-feed" role="status">Loading published snapshot…</p>
   <details id="slip-coverage-details"><summary id="slip-coverage" class="muted small" role="status">Coverage unknown</summary><p id="slip-coverage-body" class="muted small"></p></details>
-  <button type="button" id="slip-add" disabled>Add selection</button>
+  <div class="quote-actions">
+    <button type="button" id="slip-add" disabled>Add selection</button>
+    <button type="button" id="slip-compare" disabled>Compare with another quote</button>
+  </div>
   <details class="slip-manual" id="slip-manual">
     <summary>Enter a line manually</summary>
-    <label for="slip-manual-name">Player and prop</label>
-    <input id="slip-manual-name" maxlength="160" placeholder="Ja’Marr Chase anytime touchdown">
+    <label for="slip-manual-name">Exact selection (game, side or player, market and line)</label>
+    <input id="slip-manual-name" maxlength="160" placeholder="Team A vs Team B · Over 45.5">
     <label for="slip-manual-price">American odds</label>
     <input id="slip-manual-price" type="number" step="1" inputmode="numeric" placeholder="+150">
     <p><button type="button" id="slip-add-manual">Add manual selection</button></p>
@@ -81,6 +97,28 @@ select{min-height:44px} .card [hidden]{display:none}
     <p id="slip-result" class="muted small" role="status"></p>
   </div>
 </section>
+<details class="card" id="price-check">
+  <summary><strong>Compare two prices for the same selection</strong></summary>
+  <p class="muted small">Use a published snapshot or type two sportsbook quotes you see. Compare moneylines, spreads, totals, player props or an identical combined ticket. This does not estimate whether the selection will win.</p>
+  <label for="price-check-selection">Exact selection</label>
+  <input id="price-check-selection" type="text" maxlength="240" autocomplete="off" placeholder="Game · side or player · exact market and line">
+  <div id="price-check-reference" class="small muted" role="status" hidden></div>
+  <p id="price-check-clear-area" hidden><button type="button" id="price-check-clear">Clear snapshot; use both manual prices</button></p>
+  <div class="grid">
+    <div><label for="price-check-a">Quote A American odds</label><input id="price-check-a" type="number" step="1" inputmode="numeric" placeholder="-120"></div>
+    <div><label for="price-check-b">Quote B American odds</label><input id="price-check-b" type="number" step="1" inputmode="numeric" placeholder="+110"></div>
+  </div>
+  <p class="muted small">Manually entered prices are not verified or tracked by the app.</p>
+  <label class="quote-confirm"><input id="price-check-confirm" type="checkbox"> I checked both prices are for the same game, exact selection and threshold (or same complete ticket), with identical settlement terms.</label>
+  <p class="muted small">Do not compare different thresholds, sides, games, boost terms or void rules as if they were the same. The break-even figures below are conditional on a win or loss, excluding pushes and voids.</p>
+  <div class="quote-results" id="price-check-results" hidden>
+    <div class="grid">
+      <div class="quote-result"><strong>Quote A</strong><p id="price-check-a-be" class="stat"></p><div class="muted small">Break-even</div><p id="price-check-a-profit"></p></div>
+      <div class="quote-result"><strong>Quote B</strong><p id="price-check-b-be" class="stat"></p><div class="muted small">Break-even</div><p id="price-check-b-profit"></p></div>
+    </div>
+  </div>
+  <p id="price-check-result" role="status" class="small muted">Enter two prices for an exact selection and confirm the match.</p>
+</details>
 <details id="advanced-calculator"><summary>Advanced single-bet calculator</summary><p class="muted">Enter a real sportsbook line and your <strong>own independently estimated</strong> probability. This calculator does not predict games or fetch live odds.</p>
 <div class="card"><h2>Evaluate a selection</h2>
 <label for="pick-choice">Market or selection</label>
@@ -411,7 +449,8 @@ function slipFreshTimestamp(value, now) {
  return parsed <= now + 300000 && now - parsed <= 86400000;
 }
 const slipSearchKey = value => value.normalize('NFKD').replace(/[’']/g, '').toLowerCase();
-const slipLabel = row => [row.player, slipMarket(row.market), row.market === 'player_anytime_td' && row.side === 'Yes' ? '' : row.side, row.line]
+const slipLabel = row => [row.player, slipMarket(row.market), row.market === 'player_anytime_td' && row.side === 'Yes' ? '' : row.side,
+ row.market === 'spreads' && Number.isFinite(row.line) && row.line > 0 ? '+' + row.line : row.line]
  .filter(value => value != null && value !== '').join(' · ');
 
 function slipTotals(legs, stake, separate, quotedPrice) {
@@ -442,6 +481,103 @@ function publishedFresh(row, now = Date.now()) {
  return !(Array.isArray(slipData.coverage) && slipData.coverage.some(entry =>
    entry?.status === 'ambiguous_identity' && entry.provider === row.provider && entry.market === row.market
    && nameKey(entry.event) === nameKey(row.event) && Math.abs(Date.parse(entry.commence_time) - kickoff) <= 1800000));
+}
+function validGameQuote(row) {
+ const teams = typeof row?.event === 'string' ? row.event.split(' @ ') : [];
+ if (teams.length !== 2 || teams.some(team => !team.trim()) || teams[0] === teams[1] || row.player !== '') return false;
+ if (row.market === 'totals') return ['Over','Under'].includes(row.side) && Number.isFinite(row.line);
+ if (!teams.includes(row.side)) return false;
+ return row.market === 'h2h' ? row.line === null : row.market === 'spreads' && Number.isFinite(row.line);
+}
+function snapshotSelections(data, now) {
+ if (!data || !slipFreshTimestamp(data.updated_at, now)) return [];
+ const players = data.status === 'ok' && Array.isArray(data.markets) ? data.markets.filter(row => {
+  if (typeof row?.market !== 'string' || !row.market.startsWith('player_')
+      || typeof row.player !== 'string' || !row.player.trim() || typeof row.side !== 'string' || !row.side.trim()) return false;
+  if (row.market === slipTdMarket) return row.side.trim().toLowerCase() === 'yes' && (row.line === null || row.line === undefined);
+  return Number.isFinite(row.line) && ['over','under'].includes(row.side.trim().toLowerCase());
+ }) : [];
+ const games = Array.isArray(data.game_markets) ? data.game_markets.filter(validGameQuote) : [];
+ return [...players, ...games]
+  .filter(row => typeof row.event === 'string' && row.event.trim() && slipPriceValid(row.odds)
+    && Date.parse(row.commence_time) > now && slipFreshTimestamp(row.bookmaker_updated, now))
+  .sort((a,b) => a.event.localeCompare(b.event) || a.player.localeCompare(b.player) || slipLabel(a).localeCompare(slipLabel(b)));
+}
+function exactQuoteMath(a, b) {
+ const valid = price => Number.isInteger(price) && Math.abs(price) >= 100 && Math.abs(price) <= 100000;
+ if (!valid(a) || !valid(b)) return null;
+ const decA = slipDecimal(a), decB = slipDecimal(b);
+ const delta = decB - decA;
+ return {breakEvenA:100 / decA, breakEvenB:100 / decB, profitA:10 * (decA - 1), profitB:10 * (decB - 1),
+  better: Math.abs(delta) < 1e-12 ? 'equal' : delta > 0 ? 'B' : 'A',
+  difference:10 * Math.abs(delta)};
+}
+let priceReference = null;
+function renderPriceCheck() {
+ const a = Number($('price-check-a').value), b = Number($('price-check-b').value);
+ const output = $('price-check-result');
+ $('price-check-results').hidden = true;
+ if (priceReference) {
+  const age = Date.now() - Date.parse(priceReference.bookmaker_updated);
+  $('price-check-reference').textContent = 'Quote A: ' + $('price-check-selection').value + '. Published snapshot, not an executable quote. '
+    + (age > 900000 ? 'Older than 15 minutes; historical comparison only. ' : 'Recent snapshot, not live-verified. ')
+    + quoteSource(priceReference);
+ }
+ if (priceReference && !publishedFresh(priceReference)) {
+  output.textContent = 'The selected snapshot is now stale or its game has started. Clear it and enter both verified prices manually.';
+  return;
+ }
+ if (!$('price-check-selection').value.trim() || !exactQuoteMath(a,b)) {
+  output.textContent = 'Enter an exact selection and two valid American prices (±100 through ±100000).';
+  return;
+ }
+ if (!$('price-check-confirm').checked) {
+  output.textContent = 'Confirm the exact same game, selection, threshold and settlement terms first.';
+  return;
+ }
+ const result = exactQuoteMath(a,b);
+ $('price-check-results').hidden = false;
+ $('price-check-a-be').textContent = result.breakEvenA.toFixed(2) + '%';
+ $('price-check-b-be').textContent = result.breakEvenB.toFixed(2) + '%';
+ $('price-check-a-profit').textContent = fmt(result.profitA) + ' win profit per hypothetical $10';
+ $('price-check-b-profit').textContent = fmt(result.profitB) + ' win profit per hypothetical $10';
+ output.textContent = (result.better === 'equal' ? 'Equivalent payout.' : 'Quote ' + result.better + ' pays ' + fmt(result.difference)
+  + ' more per hypothetical $10 if the exact selection wins.') + ' This is price math, not an estimate of hit chance or value. Verify the actual available terms.';
+}
+function useSelectedPrice() {
+ const choice = $('slip-quote').value;
+ if (choice === '') return;
+ const row = publishedProps[Number(choice)];
+ if (!row || !publishedFresh(row)) {
+  $('slip-error').textContent = 'That snapshot price is no longer available. Choose a newer quote or enter both prices manually.';
+  return;
+ }
+ $('slip-error').textContent = '';
+ priceReference = row;
+ const label = slipLabel(row) + ' · ' + row.event + ' · ' + new Date(row.commence_time).toISOString();
+ $('price-check-selection').value = label;
+ $('price-check-selection').readOnly = true;
+ $('price-check-a').value = String(row.odds);
+ $('price-check-a').readOnly = true;
+ $('price-check-b').value = '';
+ $('price-check-confirm').checked = false;
+ $('price-check-reference').hidden = false;
+ $('price-check-clear-area').hidden = false;
+ $('price-check').open = true;
+ renderPriceCheck();
+ $('price-check-b').focus();
+}
+function clearPriceReference() {
+ priceReference = null;
+ for (const id of ['price-check-selection','price-check-a','price-check-b']) {
+  $(id).value = ''; $(id).readOnly = false;
+ }
+ $('price-check-reference').hidden = true;
+ $('price-check-reference').textContent = '';
+ $('price-check-clear-area').hidden = true;
+ $('price-check-confirm').checked = false;
+ renderPriceCheck();
+ $('price-check-selection').focus();
 }
 function oldLeg(leg, now) {
  return (leg.kind === 'published' && !publishedFresh(leg.row, now))
@@ -567,10 +703,26 @@ function slipPlayerOptions(teams, props, game) {
  return [...names.values()].sort(nameOrder.compare);
 }
 
+function renderSlipGames() {
+ const picker = $('slip-game-picker');
+ const selected = Number.isFinite(slipKickoffFilter) && slipGameFilter
+  ? JSON.stringify([slipGameFilter,slipKickoffFilter]) : '';
+ const events = new Map();
+ for (const row of publishedProps.filter(row => publishedFresh(row))) {
+  const start = Date.parse(row.commence_time);
+  const key = JSON.stringify([row.event,start]);
+  events.set(key,new Option(row.event + ' · ' + new Date(start).toLocaleString(),key));
+ }
+ // Preserve a deep-linked scope even if only manual entry is available.
+ if (selected && !events.has(selected)) events.set(selected,new Option(slipGameFilter + ' · no matching snapshot',selected));
+ picker.replaceChildren(new Option('All games with published prices',''),...events.values());
+ picker.value = selected;
+}
 function renderSlipPlayers() {
  const picker = $('slip-player');
  const selected = picker.value;
- const props = slipGameFilter ? publishedProps.filter(row => slipSearchKey(row.event) === slipSearchKey(slipGameFilter)) : publishedProps;
+ const props = slipGameFilter ? publishedProps.filter(row => slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
+  && (!Number.isFinite(slipKickoffFilter) || Date.parse(row.commence_time) === slipKickoffFilter)) : publishedProps;
  const players = slipPlayerOptions(slipRoster, props, slipGameFilter);
  picker.replaceChildren(new Option('All players', ''), ...players.map(name => new Option(name, slipSearchKey(name))));
  picker.value = players.some(name => slipSearchKey(name) === selected) ? selected : '';
@@ -582,7 +734,7 @@ function filterSlipProps(options = {}) {
  const market = $('slip-market').value;
  const player = $('slip-player').value;
  const matching = publishedProps.flatMap((row, index) => {
-  const label = slipLabel(row) + ' · ' + row.event;
+  const label = slipLabel(row) + ' · ' + row.event + (Number.isFinite(Date.parse(row.commence_time)) ? ' · ' + new Date(row.commence_time).toLocaleString() : '');
   const gameMatches = !slipGameFilter || (slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
    && (!Number.isFinite(slipKickoffFilter) || Date.parse(row.commence_time) === slipKickoffFilter));
   return publishedFresh(row) && gameMatches && (!player || slipSearchKey(row.player.trim()) === player) && (!market || market === row.market) && query.every(word => slipSearchKey(label).includes(word))
@@ -593,6 +745,7 @@ function filterSlipProps(options = {}) {
  $('slip-quote').value = matching.some(option => option.value === selected) ? selected
   : selected === '' && !options.preserveBlank && matching.length === 1 ? matching[0].value : '';
  $('slip-add').disabled = $('slip-quote').value === '';
+ $('slip-compare').disabled = $('slip-quote').value === '';
  if (publishedProps.length) {
   $('slip-feed').textContent = matching.length
    ? matching.length + ' matching published prices. Historical snapshots are not executable quotes.'
@@ -606,17 +759,13 @@ async function loadSlipProps() {
   slipData = data;
   renderCoverage();
   const now = Date.now();
-  if (data.status !== 'ok' || !slipFreshTimestamp(data.updated_at, now)) throw new Error('Snapshot unavailable or stale');
-  publishedProps = (Array.isArray(data.markets) ? data.markets : [])
-   .filter(row => typeof row?.market === 'string' && row.market.startsWith('player_')
-    && (row.market !== slipTdMarket || String(row.side ?? '').trim().toLowerCase() === 'yes')
-    && typeof row.player === 'string' && row.player.trim() && typeof row.event === 'string' && row.event.trim() && slipPriceValid(row.odds) && Date.parse(row.commence_time) > now
-    && slipFreshTimestamp(row.bookmaker_updated, now))
-   .sort((a,b) => a.player.localeCompare(b.player) || slipLabel(a).localeCompare(slipLabel(b)));
-  for (const market of [...new Set(publishedProps.map(row => row.market))].filter(value => value !== slipTdMarket)) {
+  if (!slipFreshTimestamp(data.updated_at, now)) throw new Error('Snapshot unavailable or stale');
+  publishedProps = snapshotSelections(data, now);
+  for (const market of [...new Set(publishedProps.map(row => row.market))].filter(value => ![...$('slip-market').options].some(option => option.value === value))) {
    $('slip-market').add(new Option(slipMarket(market), market));
   }
-  if (!publishedProps.length) $('slip-feed').textContent = 'No upcoming player-prop prices are available. Enter a line manually.';
+  if (!publishedProps.length) $('slip-feed').textContent = 'No upcoming prices are available. Enter an exact selection manually.';
+  renderSlipGames();
   renderSlipPlayers();
   filterSlipProps();
  } catch {
@@ -629,10 +778,21 @@ async function loadSlipProps() {
 
 $('slip-clear-game').addEventListener('click', () => {
  slipGameFilter = '';
+ slipKickoffFilter = NaN;
+ $('slip-game-picker').value = '';
  $('slip-game-scope').hidden = true;
  renderSlipPlayers();
  filterSlipProps();
  $('slip-player').focus();
+});
+$('slip-game-picker').addEventListener('change', () => {
+ const value = $('slip-game-picker').value;
+ [slipGameFilter,slipKickoffFilter] = value ? JSON.parse(value) : ['',NaN];
+ $('slip-game-name').textContent = slipGameFilter;
+ $('slip-game-scope').hidden = !slipGameFilter;
+ renderSlipPlayers();
+ filterSlipProps();
+ if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
 });
 $('slip-player').addEventListener('change', () => {
  const picker = $('slip-player');
@@ -648,8 +808,25 @@ $('slip-search').addEventListener('input', () => {
  $('slip-player').value = '';
  filterSlipProps();
 });
-$('slip-market').addEventListener('change', filterSlipProps);
-$('slip-quote').addEventListener('change', () => { $('slip-add').disabled = $('slip-quote').value === ''; });
+function syncSlipMarketControls() {
+ const gameOnly = ['h2h','spreads','totals'].includes($('slip-market').value);
+ $('slip-player').disabled = gameOnly;
+ if (gameOnly) $('slip-player').value = '';
+}
+$('slip-market').addEventListener('change', () => {
+ syncSlipMarketControls(); filterSlipProps();
+ if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
+});
+$('slip-quote').addEventListener('change', () => {
+ $('slip-add').disabled = $('slip-quote').value === '';
+ $('slip-compare').disabled = $('slip-quote').value === '';
+});
+$('slip-compare').addEventListener('click', useSelectedPrice);
+$('price-check-clear').addEventListener('click', clearPriceReference);
+for (const id of ['price-check-selection','price-check-a','price-check-b']) $(id).addEventListener('input', () => {
+ $('price-check-confirm').checked = false; renderPriceCheck();
+});
+$('price-check-confirm').addEventListener('change', renderPriceCheck);
 $('slip-add').addEventListener('click', () => {
  const value = $('slip-quote').value;
  if (value === '') return;
@@ -668,7 +845,7 @@ $('slip-add-manual').addEventListener('click', () => {
  const label = $('slip-manual-name').value.trim();
  const price = Number($('slip-manual-price').value);
  if (!label || !slipPriceValid(price)) {
-  $('slip-error').textContent = 'Enter a player prop and valid American odds.';
+  $('slip-error').textContent = 'Enter an exact selection and valid American odds.';
   return;
  }
  if (addSlipLeg({label, price, game: '', key: 'manual:' + slipSearchKey(label), source: 'Manually entered price'})) {
@@ -678,7 +855,7 @@ $('slip-add-manual').addEventListener('click', () => {
 });
 for (const id of ['slip-stake', 'slip-combined-price']) $(id).addEventListener('input', renderSlip);
 $('slip-mode').addEventListener('change', renderSlip);
-function checkWorkbenchAge() { filterSlipProps({preserveBlank:true}); renderSlip(); }
+function checkWorkbenchAge() { renderSlipGames(); filterSlipProps({preserveBlank:true}); renderSlip(); renderPriceCheck(); }
 window.addEventListener('pageshow', checkWorkbenchAge);
 window.addEventListener('focus', checkWorkbenchAge);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWorkbenchAge(); });
@@ -708,6 +885,8 @@ if (selection && slipPriceValid(price)) {
 }
 
 renderSlip();
+syncSlipMarketControls();
+renderPriceCheck();
 loadSlipProps();
 playerFeed('rosters').then(data => {
  slipRoster = Array.isArray(data.teams) ? data.teams : [];

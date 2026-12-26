@@ -14,3 +14,17 @@ jobs:
       - run: python3 -m unittest discover -s tests
       - run: node --test tests/*.test.cjs
       - run: python3 -m compileall -q scripts tests
+  mobile-browser:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned browser test tools
+        run: |
+          python3 -m pip install playwright==1.62.0
+          python3 -m playwright install --with-deps chromium
+      - name: Current game and prop watchlines at phone width
+        run: python3 tests/browser/live_prop_smoke.py
+      - name: Exact-market price comparison at phone width
+        run: python3 tests/browser/workbench_price_smoke.py
