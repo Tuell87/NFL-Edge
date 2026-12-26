@@ -7,10 +7,17 @@
 <style>
 body{background:#0b1220;color:#edf4ff;font:1rem/1.55 system-ui,sans-serif;margin:auto;padding:1.25rem;max-width:48rem}
 a{color:#9ed1ff} textarea{box-sizing:border-box;width:100%;min-height:8rem;color:inherit;background:#16233b;border:1px solid #8e9db7;padding:.6rem}button{margin:.5rem 0;padding:.55rem .85rem}dt{font-weight:bold}dd{margin:0 0 .65rem}
-</style>
+@media(max-width:600px){body{padding-bottom:calc(72px + env(safe-area-inset-bottom, 0px))}}
+</style><link rel="stylesheet" href="./mobile-navigation.css">
 </head>
 <body>
-<nav aria-label="Breadcrumb"><a href="./">NFL Edge</a> / Forecast Scorecard</nav>
+<nav class="mobile-sections compact-sections" aria-label="Main site sections">
+  <a href="./#games">Games</a>
+  <a href="./#players">Players</a>
+  <a href="./#odds">Workbench</a>
+  <a href="./#research" aria-current="true">Research</a>
+</nav>
+<nav aria-label="Breadcrumb"><a href="./#research">Research</a> / Forecast Scorecard</nav>
 <main>
 <h1>Forecast Scorecard</h1>
 <p>Research only. A graded forecast is not necessarily a priced forecast. Missing stats never count as zero.</p>
