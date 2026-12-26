@@ -1,0 +1,41 @@
+name: WebKit phone-viewport fallback (one-shot)
+on:
+  push:
+    branches:
+      - qa/apple-simulator-smoke-20261226
+permissions:
+  contents: read
+jobs:
+  webkit-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned WebKit and system dependencies
+        run: |
+          python3 -m pip install playwright==1.62.0
+          python3 -m playwright install --with-deps webkit
+      - name: Substitute WebKit into existing public synthetic harnesses
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          changes = {
+            "tests/browser/player_workspace_smoke.py": ("pw.chromium.launch(headless=True)", "pw.webkit.launch(headless=True)"),
+            "tests/browser/workbench_price_smoke.py": ("playwright.chromium.launch(**options)", "playwright.webkit.launch(headless=True)"),
+            "tests/browser/live_prop_smoke.py": ("p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox'])", "p.webkit.launch(headless=True)"),
+          }
+          for name, (old, new) in changes.items():
+              path = Path(name)
+              text = path.read_text()
+              assert text.count(old) == 1, name
+              path.write_text(text.replace(old, new))
+          print("WebKit phone viewport; not Apple Safari, iOS Simulator or a hardware test.")
+          PY
+      - name: Player workspace
+        run: python3 tests/browser/player_workspace_smoke.py
+      - name: Workbench and selected game handoff
+        if: always()
+        run: python3 tests/browser/workbench_price_smoke.py
+      - name: Live prop watchlines synthetic fixture
+        if: always()
+        run: python3 tests/browser/live_prop_smoke.py
