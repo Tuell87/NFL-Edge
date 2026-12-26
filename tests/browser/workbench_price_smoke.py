@@ -389,6 +389,46 @@ def navigation_flow(browser):
         print(f"PASS {width}px: four-section navigation, old routes, Workbench to Rewards and browser back")
 
 
+def planner_flow(browser):
+    page, errors, unexpected = open_workbench(browser, FIXTURE)
+    try:
+        page.locator("#parlay-planner summary").click()
+        expect(page.locator("#planner-games input")).to_have_count(3)
+        page.locator("#planner-all").click()
+        page.locator("#planner-count").select_option("3")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("No eligible 3-leg result")
+        page.locator("#planner-count").select_option("2")
+        page.locator("#planner-goal").select_option("chance")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("no validated joint outcome model")
+        page.locator("#planner-goal").select_option("payout")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-result")).to_contain_text("without actual combined-ticket quotes")
+        page.locator("#planner-goal").select_option("long")
+        page.locator("#planner-build").click()
+        expect(page.locator("#planner-legs li")).to_have_count(2)
+        expect(page.locator("#planner-legs")).to_contain_text("Away Team @ Home Team")
+        expect(page.locator("#planner-legs")).to_contain_text("Else Team @ Another Team")
+        expect(page.locator("#slip-legs li")).to_have_count(0)
+        page.locator("#planner-use").click()
+        expect(page.locator("#slip-legs li")).to_have_count(2)
+        expect(page.locator("#slip-return")).to_have_text("—")
+        expect(page.locator("#slip-combined-price")).to_have_value("")
+        page.locator("#planner-build").click()
+        page.locator("#planner-use").click()
+        expect(page.locator("#planner-result")).to_contain_text("nothing was changed")
+        expect(page.locator("#slip-legs li")).to_have_count(2)
+        page.evaluate(f"Date.now = () => {millis(3601)}; window.dispatchEvent(new Event('focus'));")
+        expect(page.locator("#planner-result")).to_contain_text("Build again")
+        expect(page.locator("#slip-return")).to_have_text("—")
+        no_overflow(page)
+        assert not errors, errors
+        assert not unexpected, unexpected
+    finally:
+        page.close()
+
+
 def main():
     with sync_playwright() as playwright:
         executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
@@ -400,6 +440,7 @@ def main():
             partial_feed(browser)
             manual_scope_binding(browser)
             game_workbench_roundtrip(browser)
+            planner_flow(browser)
             navigation_flow(browser)
             print("PASS 390×844 partial feed: game markets usable, missing player prop manual-only, no overflow or errors")
         finally:

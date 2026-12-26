@@ -28,3 +28,5 @@ jobs:
         run: python3 tests/browser/live_prop_smoke.py
       - name: Exact-market price comparison at phone width
         run: python3 tests/browser/workbench_price_smoke.py
+      - name: Player workspace at phone width
+        run: python3 tests/browser/player_workspace_smoke.py
