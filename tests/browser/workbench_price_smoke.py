@@ -39,7 +39,8 @@ def quote(market, side, line, odds, *, player="", event="Away Team @ Home Team",
         "event": event,
         "commence_time": stamp(start),
         "bookmaker": "fanduel",
-        "provider": "The Odds API (synthetic fixture)",
+        "provider": "The Odds API",
+        "provider_event_id": "provider-a" if event == "Away Team @ Home Team" else "provider-b",
         "quote_timestamp_kind": "market_updated",
         "bookmaker_updated": stamp(-600),
     }
@@ -75,17 +76,28 @@ def open_workbench(browser, data):
 
     def handle(route):
         parsed = urlparse(route.request.url)
+        if parsed.netloc == "site.api.espn.com":
+            route.fulfill(body=json.dumps({"events":[]}),content_type="application/json",headers={"access-control-allow-origin":"*"})
+            return
         if f"{parsed.scheme}://{parsed.netloc}" != ORIGIN:
             unexpected_requests.append(route.request.url)
             route.abort()
             return
-        if parsed.path == "/workbench.html":
-            route.fulfill(body=(ROOT / "workbench.html").read_text(encoding="utf-8"), content_type="text/html")
+        if parsed.path in {"/workbench.html","/game.html"}:
+            route.fulfill(body=(ROOT / parsed.path.lstrip("/")).read_text(encoding="utf-8"), content_type="text/html")
+        elif parsed.path in {"/game-identity.js","/live-scoreboard.js","/live-game.js","/live-prop-tracker.js"}:
+            route.fulfill(body=(ROOT / parsed.path.lstrip("/")).read_text(),content_type="application/javascript")
         elif parsed.path == "/mobile-navigation.css":
             route.fulfill(body=(ROOT / "mobile-navigation.css").read_text(encoding="utf-8"), content_type="text/css")
         elif parsed.path == "/data/odds.json":
             route.fulfill(body=json.dumps(data), content_type="application/json")
-        elif parsed.path in {"/data/rosters.json", "/data/players.json", "/data/games.json"}:
+        elif parsed.path == "/data/games.json":
+            route.fulfill(body=json.dumps({"status":"ok","checked_at":stamp(0),"games":[
+                {"id":"1001","start":stamp(3600),"state":"pre","away":{"name":"Away Team","abbreviation":"AW"},"home":{"name":"Home Team","abbreviation":"HM"}},
+                {"id":"1002","start":stamp(7200),"state":"pre","away":{"name":"Else Team","abbreviation":"EL"},"home":{"name":"Another Team","abbreviation":"AN"}},
+                {"id":"1003","start":stamp(10800),"state":"pre","away":{"name":"No Price Team","abbreviation":"NP"},"home":{"name":"No Quote Team","abbreviation":"NQ"}}
+            ]}),content_type="application/json")
+        elif parsed.path in {"/data/rosters.json", "/data/players.json", "/data/td_context.json"}:
             route.fulfill(
                 body=json.dumps({"status": "ok", "teams": [], "players": [], "games": []}),
                 content_type="application/json",
@@ -125,9 +137,9 @@ def compare_snapshot_and_manual(browser):
     page, errors, unexpected = open_workbench(browser, FIXTURE)
     try:
         expect(page.locator("#slip-quote option")).to_have_count(9)
-        expect(page.locator("#slip-game-picker option")).to_have_count(3)
+        expect(page.locator("#slip-game-picker option")).to_have_count(4)
         # Choose the exact event/kickoff, not whichever row happens to be first.
-        game_value = json.dumps(["Away Team @ Home Team", millis(3600)], separators=(",", ":"))
+        game_value = json.dumps(["Away Team @ Home Team", millis(3600), "1001"], separators=(",", ":"))
         page.get_by_label("Game", exact=True).select_option(game_value)
         expect(page.locator("#slip-quote option")).to_have_count(8)
         page.get_by_label("Market", exact=True).select_option("spreads")
@@ -140,7 +152,7 @@ def compare_snapshot_and_manual(browser):
         expect(page.get_by_label("Exact selection", exact=True)).to_have_value(
             f"Spread · Home Team · -3.5 · Away Team @ Home Team · {stamp(3600).replace('+00:00', '.000Z')}"
         )
-        expect(page.locator("#price-check-reference")).to_contain_text("Book: FanDuel · Source: The Odds API (synthetic fixture)")
+        expect(page.locator("#price-check-reference")).to_contain_text("Book: FanDuel · Source: The Odds API")
         expect(page.get_by_label("Quote A American odds", exact=True)).to_have_attribute("readonly", "")
         expect(page.get_by_label("Exact selection", exact=True)).to_have_attribute("readonly", "")
         quote_b = page.get_by_label("Quote B American odds", exact=True)
@@ -200,8 +212,8 @@ def manual_scope_binding(browser):
         label = page.locator("#slip-manual-name")
         price = page.locator("#slip-manual-price")
         add = page.get_by_role("button", name="Add manual selection", exact=True)
-        one = json.dumps(["Away Team @ Home Team", millis(3600)], separators=(",", ":"))
-        two = json.dumps(["Else Team @ Another Team", millis(7200)], separators=(",", ":"))
+        one = json.dumps(["Away Team @ Home Team", millis(3600), "1001"], separators=(",", ":"))
+        two = json.dumps(["Else Team @ Another Team", millis(7200), "1002"], separators=(",", ":"))
         game.select_option(one)
         market.select_option("player_reception_yds")
         expect(manual).to_have_attribute("open", "")
@@ -243,6 +255,42 @@ def manual_scope_binding(browser):
         assert not errors, errors
         assert not unexpected, unexpected
         no_overflow(page)
+    finally:
+        page.close()
+
+
+def game_workbench_roundtrip(browser):
+    # The provider clock is intentionally 15 minutes later than the ESPN kickoff.
+    data = {**FIXTURE, "markets":[{**q,"commence_time":stamp(4500)} for q in FIXTURE["markets"]],
+            "game_markets":[{**q,"commence_time":stamp(4500)} if q["provider_event_id"]=="provider-a" else q for q in FIXTURE["game_markets"]]}
+    page, errors, unexpected = open_workbench(browser, data)
+    try:
+        page.goto(f"{ORIGIN}/game.html?id=1001&from=games")
+        expect(page.locator("#price-preview")).to_contain_text("Moneyline")
+        page.locator("#game-workbench").click()
+        expect(page.locator("#slip-game-picker")).to_have_value(json.dumps(["Away Team @ Home Team", millis(3600),"1001"],separators=(",",":")))
+        expect(page.locator("#slip-quote option")).to_have_count(8)
+        expect(page.locator("#slip-game-return")).to_have_attribute("href","./game.html?id=1001&from=games")
+        page.locator("#slip-game-return").click()
+        expect(page.locator("#title")).to_have_text("Away Team at Home Team")
+        assert not errors, errors
+        assert not unexpected, unexpected
+    finally:
+        page.close()
+    page, errors, unexpected = open_workbench(browser,{"status":"failed","updated_at":stamp(0),"markets":[],"game_markets":[]})
+    try:
+        expect(page.locator("#slip-game-picker option")).to_have_count(4)
+        page.get_by_label("Game", exact=True).select_option(json.dumps(["No Price Team @ No Quote Team",millis(10800),"1003"],separators=(",",":")))
+        expect(page.locator("#slip-quote option")).to_have_count(1)
+        expect(page.locator("#slip-manual-scope")).to_contain_text("No Price Team @ No Quote Team")
+        page.locator("#slip-manual-name").fill("No Price Team · Moneyline")
+        page.locator("#slip-manual-price").fill("125")
+        page.get_by_role("button",name="Add manual selection",exact=True).click()
+        expect(page.locator("#slip-legs li")).to_have_count(1)
+        expect(page.locator("#slip-legs li").first).to_contain_text("No Price Team @ No Quote Team")
+        no_overflow(page)
+        assert not errors, errors
+        assert not unexpected, unexpected
     finally:
         page.close()
 
@@ -351,6 +399,7 @@ def main():
             print("PASS 390×844: exact market, signed line, source, confirmation, payout math, edit reset, expiry, manual comparison, no overflow or errors")
             partial_feed(browser)
             manual_scope_binding(browser)
+            game_workbench_roundtrip(browser)
             navigation_flow(browser)
             print("PASS 390×844 partial feed: game markets usable, missing player prop manual-only, no overflow or errors")
         finally:

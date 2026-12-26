@@ -10,7 +10,7 @@ test('empty probability blocks EV',()=>assert.ok(html.includes("if(raw==='')")))
 test('workbench includes EV and edge outputs',()=>{assert.match(html,/id="ev"/);assert.match(html,/id="edge"/);});
 test('rejects invalid odds',()=>assert.ok(html.includes('Math.abs(odds)<100')));
 test('rejects invalid probability',()=>assert.ok(html.includes('probability<0||probability>100')));
-test('no third-party scripts or credentials',()=>{assert.doesNotMatch(html,/<script[^>]+src=/);assert.doesNotMatch(html,/localStorage|api\.the-odds-api\.com/);});
+test('no third-party scripts or credentials',()=>{assert.doesNotMatch(html.replace('<script src="./live-scoreboard.js"></script>','').replace('<script src="./game-identity.js"></script>',''),/<script[^>]+src=/);assert.doesNotMatch(html,/localStorage|api\.the-odds-api\.com/);});
 test('home navigation links to workbench',()=>assert.match(index,/href="\.\/workbench\.html"/));
 test('deploy includes workbench',()=>assert.match(workflow,/cp workbench\.html _site\/workbench\.html/));
 
@@ -51,9 +51,9 @@ test('game-scoped Anytime TD builder filters matchup and player independently', 
  const filter = html.slice(html.indexOf('function filterSlipProps'), html.indexOf('async function loadSlipProps'));
  vm.runInNewContext(filter + '\nfilterSlipProps();', {
   $: id => fields[id], Option: function(label, value) { Object.assign(this, {label, value}); },
-  publishedProps: props, slipGameFilter: 'Away @ Home', slipKickoffFilter: Date.parse(kickoff),
+  publishedProps: props, slipScheduleReady:true, slipScheduleAttempted:true, slipGameFilter: 'Away @ Home', slipKickoffFilter: Date.parse(kickoff),
   slipLabel: selection => selection.player, slipAmerican: String, slipSearchKey: value => value.toLowerCase(),
-  publishedFresh: () => true, quoteSource: () => 'fixture source', renderCoverage: () => {},
+  publishedFresh: () => true, quoteSource: () => 'fixture source', renderCoverage: () => {}, scopedRows:()=>({rows:[props[0],props[1],props[4]]}),
  });
  assert.equal(fields['slip-quote'].options.length, 2);
  assert.match(fields['slip-quote'].options[1].label, /Ja’Marr Chase/);
@@ -141,11 +141,11 @@ test('fresh but ambiguously matched published entries are withheld from the calc
 
 test('price picker includes independent game market rows even when player feed is empty', () => {
  const vm = require('node:vm');
- const code = script.slice(script.indexOf('function validGameQuote'),script.indexOf('function exactQuoteMath'));
+ const code = script.slice(script.indexOf('function snapshotSelections'),script.indexOf('function exactQuoteMath'));
  const api = vm.runInNewContext(code+'\nsnapshotSelections',{
   slipFreshTimestamp: (value,t) => Date.parse(value) <= t+300000 && t-Date.parse(value)<=86400000,
   slipPriceValid: price => Number.isSafeInteger(price) && Math.abs(price)>=100,
-  slipTdMarket:'player_anytime_td',slipLabel: r=>[r.market,r.side,r.line].join(' ')
+  GameIdentity:require('../game-identity.js'),slipTdMarket:'player_anytime_td',slipLabel: r=>[r.market,r.side,r.line].join(' ')
  });
  const common = {event:'A @ B',commence_time:stamp(3600000),bookmaker_updated:stamp(-1000),odds:-110,player:''};
  const all = [
@@ -198,7 +198,7 @@ test('comparison requires exact selection, matching terms, and fresh snapshot re
   +script.slice(script.indexOf('function exactQuoteMath'),script.indexOf('function useSelectedPrice'));
  let fresh = true;
  const set=vm.runInNewContext(code+';({run:renderPriceCheck,ref:row=>priceReference=row});',{
-  $,fmt:n=>n.toFixed(2),publishedFresh:()=>fresh,quoteSource:()=> 'Fixture'
+  $,fmt:n=>n.toFixed(2),publishedFresh:()=>fresh,quoteSource:()=> 'Fixture',slipGameFilter:''
  });
  nodes['price-check-a'].value='-120'; nodes['price-check-b'].value='110';
  nodes['price-check-selection'].value='';
@@ -258,23 +258,71 @@ test('full Workbench entry point supports game prices and manual or snapshot com
  }
  let browserTime=now;
  class BrowserDate extends Date { static now() {return browserTime;} }
- const base={event:'Away @ Home',commence_time:stamp(3600000),bookmaker_updated:stamp(-5000),odds:-120,
-  player:'',provider:'The Odds API',bookmaker:'fanduel',quote_timestamp_kind:'market_updated'};
+ const base={event:'Away @ Home',commence_time:stamp(4500000),bookmaker_updated:stamp(-5000),odds:-120,
+  player:'',provider:'The Odds API',provider_event_id:'provider-a',bookmaker:'fanduel',quote_timestamp_kind:'market_updated'};
  const snapshot={status:'ok',updated_at:stamp(-1000),coverage:[],markets:[{...base,market:'player_anytime_td',side:'Yes',line:null,player:'Runner',odds:150}],
   game_markets:[{...base,market:'h2h',side:'Away',line:null},{...base,market:'spreads',side:'Home',line:-3.5},
-   {...base,market:'spreads',side:'Home',line:2.5},{...base,market:'totals',side:'Over',line:42.5,event:'Other @ Else',commence_time:stamp(7200000)}]};
+   {...base,market:'spreads',side:'Home',line:2.5},{...base,market:'totals',side:'Over',line:42.5,event:'Other @ Else',provider_event_id:'provider-b',commence_time:stamp(7200000)}]};
  const window=new Elem();const doc=new Elem();doc.getElementById=id=>{assert.ok(fields[id],id+' exists in actual HTML');return fields[id];};
  doc.createElement=()=>new Elem();
+ const scheduleGames=[
+  {id:'1001',start:stamp(3600000),state:'pre',away:{name:'Away'},home:{name:'Home'},score_checked_at:stamp(-1000)},
+  {id:'1002',start:stamp(7200000),state:'pre',away:{name:'Other'},home:{name:'Else'},score_checked_at:stamp(-1000)},
+ ];
+ let releaseInitial;
+ const initial=new Promise(resolve=>{releaseInitial=resolve;});
+ let scheduleReads=0;
  const context=vm.createContext({
+  GameIdentity:require('../game-identity.js'),LiveScoreboard:{load:async()=>{if(scheduleReads++===0)await initial;return {games:scheduleGames.map(g=>({...g}))};}},
   document:doc,window,Date:BrowserDate,location:{hash:'',search:''},setInterval(){},Option:Opt,URLSearchParams,
   fetch:async url=>({ok:true,json:async()=>url.includes('odds.json')?snapshot:{teams:[],players:[],games:[]}})
  });
  vm.runInContext(script,context);
  await new Promise(resolve=>setImmediate(resolve));
  const set=(id,value,event='change')=>{fields[id].value=value;fields[id].dispatch(event);};
+ // Odds arriving before the schedule cannot be added or compared globally.
+ assert.equal(fields['slip-quote'].options.length,1);
+ assert.match(fields['slip-feed'].textContent,/Checking schedule/);
+ set('slip-quote','0');fields['slip-add'].dispatch('click');fields['slip-compare'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,0);
+ assert.notEqual(fields['price-check'].open,true);
+ releaseInitial();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(fields['slip-game-picker'].options.length,3);
  assert.equal(fields['slip-quote'].options.length,6);
- set('slip-game-picker',JSON.stringify(['Away @ Home',now+3600000]));
+ // A provider-only row can be considered only after a successful schedule check,
+ // and it cannot retain an unbound price after a matching schedule later appears.
+ const extra={...base,event:'Extra @ Home',commence_time:stamp(10800000),market:'player_anytime_td',player:'Extra Runner',side:'Yes',line:null,provider_event_id:'extra-a'};
+ snapshot.markets.push(extra,{...extra,provider:'PropLine',provider_event_id:'extra-b',odds:125});
+ vm.runInContext("publishedProps=snapshotSelections(slipData,Date.now());filterSlipProps();",context);
+ let external=fields['slip-quote'].options.find(o=>o.textContent.includes('Extra Runner')&&o.textContent.includes('The Odds API'));
+ set('slip-quote',external.value);fields['slip-add'].dispatch('click');fields['slip-compare'].dispatch('click');
+ set('price-check-b','110','input');fields['price-check-confirm'].checked=true;fields['price-check-confirm'].dispatch('change');
+ assert.equal(fields['slip-legs'].children.length,1);
+ assert.equal(fields['price-check-results'].hidden,false);
+ assert.notEqual(fields['slip-return'].textContent,'—');
+ scheduleGames.push({id:'1003',start:stamp(10800000),state:'pre',away:{name:'Extra'},home:{name:'Home'},score_checked_at:stamp(-1000)});
+ browserTime=now+60001;window.dispatch('focus');await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(fields['price-check-results'].hidden,true);
+ assert.equal(fields['slip-return'].textContent,'—');
+ set('slip-game-picker',JSON.stringify(['Extra @ Home',now+10800000,'1003']));
+ external=fields['slip-quote'].options.find(o=>o.textContent.includes('Extra Runner')&&o.textContent.includes('PropLine'));
+ set('slip-quote',external.value);fields['slip-add'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,1);
+ assert.match(fields['slip-error'].textContent,/already on the slip/);
+ fields['slip-legs'].children[0].children[2].dispatch('click');
+ fields['price-check-clear'].dispatch('click');
+ set('slip-game-picker','');
+ scheduleGames.pop();snapshot.markets.splice(-2);
+ browserTime=now+120002;window.dispatch('focus');await new Promise(resolve=>setImmediate(resolve));
+ vm.runInContext("publishedProps=snapshotSelections(slipData,Date.now());filterSlipProps();",context);
+ assert.equal(fields['slip-legs'].children.length,0);
+ // Linked query records retain only an exact source-independent selection key.
+ vm.runInContext("const linkedRow={event:'Away @ Home',market:'h2h',player:'',side:'Away',line:null}; addSlipLeg({label:'Linked test',game:'Away @ Home|'+new Date("+String(now+4500000)+").toISOString(),key:'legacy-linked',price:-120,kind:'linked',exactKey:exactLegacyKey(linkedRow,linkedRow.event,"+String(now+4500000)+"),source:'Linked unverified input'});",context);
+ const linkedQuote=fields['slip-quote'].options.find(o=>o.textContent.includes('Moneyline')&&o.textContent.includes('Away @ Home'));
+ set('slip-quote',linkedQuote.value);fields['slip-add'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,1);assert.match(fields['slip-error'].textContent,/already on the slip/);
+ fields['slip-legs'].children[0].children[2].dispatch('click');
+ set('slip-game-picker',JSON.stringify(['Away @ Home',now+3600000,'1001']));
  assert.equal(fields['slip-quote'].options.length,5);
  set('slip-market','spreads');
  assert.equal(fields['slip-player'].disabled,true);
@@ -306,7 +354,7 @@ test('full Workbench entry point supports game prices and manual or snapshot com
  assert.equal(fields['slip-manual-name'].value,'');
  set('slip-manual-name','Runner · Over 49.5','input');
  set('slip-manual-price','-110','input');
- set('slip-game-picker',JSON.stringify(['Other @ Else',now+7200000]));
+ set('slip-game-picker',JSON.stringify(['Other @ Else',now+7200000,'1002']));
  assert.equal(fields['slip-manual-price'].value,'');
  assert.equal(fields['slip-manual-name'].value,'');
  set('slip-manual-name','Player B · Over 49.5','input');
@@ -319,10 +367,29 @@ test('full Workbench entry point supports game prices and manual or snapshot com
  fields['slip-add-manual'].dispatch('click');
  assert.equal(fields['slip-legs'].children.length,1);
  assert.match(fields['slip-legs'].children[0].children[1].textContent,/Other @ Else.*T.*Manually entered price/);
- set('slip-game-picker',JSON.stringify(['Away @ Home',now+3600000]));
+ set('slip-game-picker',JSON.stringify(['Away @ Home',now+3600000,'1001']));
  assert.equal(fields['slip-legs'].children.length,1);
  set('slip-market','spreads');
  const option=fields['slip-quote'].options.find(o=>o.textContent.includes('-3.5'));
+ set('slip-quote',option.value);
+ fields['slip-add'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,2);
+ set('slip-game-picker','');
+ set('slip-quote',option.value);
+ fields['slip-add'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,2);
+ assert.match(fields['slip-error'].textContent,/already on the slip/);
+ const second=fields['slip-quote'].options.find(o=>o.textContent.includes('+2.5'));
+ set('slip-quote',second.value);
+ fields['slip-add'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,3);
+ set('slip-game-picker',JSON.stringify(['Away @ Home',now+3600000,'1001']));
+ set('slip-quote',second.value);
+ fields['slip-add'].dispatch('click');
+ assert.equal(fields['slip-legs'].children.length,3);
+ assert.match(fields['slip-error'].textContent,/already on the slip/);
+ set('slip-mode','separate');
+ assert.notEqual(fields['slip-return'].textContent,'—');
  set('slip-quote',option.value);
  fields['slip-compare'].dispatch('click');
  assert.equal(fields['price-check'].open,true);
@@ -341,9 +408,26 @@ test('full Workbench entry point supports game prices and manual or snapshot com
  assert.equal(fields['price-check-confirm'].checked,false);
  fields['price-check-confirm'].checked=true;
  fields['price-check-confirm'].dispatch('change');
+ // An asynchronous reschedule blocks retained prices without changing their labels.
+ const original=scheduleGames[0];
+ scheduleGames[0]={...original,start:stamp(3660000)};
+ browserTime=now+180003;
+ window.dispatch('focus');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(fields['price-check-results'].hidden,true);
+ assert.equal(fields['slip-return'].textContent,'—');
+ assert.match(fields['slip-legs'].children[1].children[0].textContent,/-3.5/);
+ scheduleGames[0]=original;
+ browserTime=now+240004;
+ window.dispatch('focus');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(fields['price-check-results'].hidden,false);
+ assert.notEqual(fields['slip-return'].textContent,'—');
+ // ESPN starts 15 minutes before provider clock; both retained references stop at ESPN kickoff.
  browserTime=now+3600001;
  window.dispatch('focus');
  assert.equal(fields['price-check-results'].hidden,true);
+ assert.equal(fields['slip-return'].textContent,'—');
  assert.match(fields['price-check-result'].textContent,/game has started/);
  fields['price-check-clear'].dispatch('click');
  assert.equal(fields['price-check-a'].readOnly,false);

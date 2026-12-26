@@ -585,8 +585,8 @@ function renderAnytimeTd() {
  const builder = $('td-workbench');
  builder.hidden = !game;
  if (game) {
-  const quote = game.quote ?? game;
-  const filters = new URLSearchParams({filterMarket:'player_anytime_td', filterGame:quote.event, filterKickoff:new Date(quote.start).toISOString()});
+  const filters = new URLSearchParams({filterMarket:'player_anytime_td', filterGame:game.event, filterKickoff:new Date(game.start).toISOString()});
+  if (/^\d+$/.test(game.key)) filters.set('filterGameId',game.key);
   builder.href = './workbench.html?' + filters;
  }
  for (const row of game?.leaders ?? []) {

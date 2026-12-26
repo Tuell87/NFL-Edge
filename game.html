@@ -123,6 +123,7 @@ select{font:inherit;min-height:44px;margin-left:8px}ul{padding-left:25px}
   </section>
 </main>
 <script src="./live-scoreboard.js"></script>
+<script src="./game-identity.js"></script>
 <script src="./live-game.js"></script>
 <script src="./live-prop-tracker.js"></script>
 <script>
@@ -141,18 +142,6 @@ function freshTimestamp(value, now) {
   return timestamp <= now + 300000 && now - timestamp <= 86400000;
 }
 
-function matchingMarkets(game, rows, now = Date.now()) {
-  const start = Date.parse(game.start);
-  const away = normalize(game.away?.name);
-  const home = normalize(game.home?.name);
-  if (!Number.isFinite(start) || start <= now || !away || !home) return [];
-  return rows.filter(row => Number.isSafeInteger(row?.odds) && Math.abs(row.odds) >= 100
-    && freshTimestamp(row.bookmaker_updated, now)
-    && Date.parse(row.commence_time) > now
-    && normalize(row.event) === away + ' @ ' + home
-    && Math.abs(Date.parse(row.commence_time) - start) <= 30 * 60 * 1000);
-}
-
 function impliedChance(price) {
   return price > 0 ? 100 / (price + 100) : -price / (100 - price);
 }
@@ -167,10 +156,7 @@ const coverageStates = Object.freeze({
 });
 
 function coverageForGame(game, snapshot) {
-  if (!game.id || !Array.isArray(snapshot.coverage)) return [];
-  const kickoff = Date.parse(game.start);
-  return snapshot.coverage.filter(row => row && String(row.event_id) === String(game.id)
-    && Date.parse(row.commence_time) === kickoff && marketOrder.includes(row.market)
+  return GameIdentity.coverage(game,snapshot).filter(row=>marketOrder.includes(row.market)
     && ['The Odds API','PropLine'].includes(row.provider));
 }
 
@@ -474,9 +460,9 @@ async function loadMatchup() {
   if (params.get('from') === 'games' && id) {
     $('game-return').href = './?returnGame=' + encodeURIComponent(id) + '#games';
   }
-  let game;
+  let game, schedule;
   try {
-    const schedule = await LiveScoreboard.load(fetch);
+    schedule = await LiveScoreboard.load(fetch);
     game = id && schedule.games?.find(entry => String(entry.id) === id);
   } catch {
     $('game-status').textContent = 'The game schedule could not be loaded.';
@@ -519,7 +505,8 @@ async function loadMatchup() {
   }
   $('pregame').hidden = false;
   $('game-workbench').href = './workbench.html?' + new URLSearchParams({
-    filterGame: game.away.name + ' @ ' + game.home.name, filterKickoff: game.start,
+    filterGame: game.away.name + ' @ ' + game.home.name, filterKickoff: game.start, filterGameId: game.id,
+    from: params.get('from') || '',
   });
   $('game-workbench').hidden = false;
   // Context and prices resolve independently so one source cannot hide the other.
@@ -533,14 +520,13 @@ async function loadMatchup() {
     }
     const coverage = coverageForGame(game, snapshot);
     showQuoteCoverage(coverage);
-    const rows = matchingMarkets(game, [
-      ...(Array.isArray(snapshot.markets) ? snapshot.markets : []),
-      ...(Array.isArray(snapshot.game_markets) ? snapshot.game_markets : []),
-    ], now).filter(row => !coverage.some(entry => entry.status === 'ambiguous_identity'
-      && entry.market === row.market && entry.provider === row.provider));
+    const matched = GameIdentity.resolve(game, schedule.games, snapshot, now);
+    const rows = matched.rows;
     const checked = Date.parse(snapshot.updated_at);
     $('odds-status').textContent = rows.length
       ? 'Snapshot, not live. Feed checked ' + new Date(checked).toLocaleString() + '.'
+      : matched.ambiguous ? 'Provider game identity is ambiguous; no matching prices are shown.'
+      : matched.unmatched ? 'A matching upcoming game and provider kickoff could not be verified; no prices are shown.'
       : 'No usable FanDuel lines for this game in the snapshot. See price coverage for what was checked.';
     if (snapshot.status === 'ok' && Number.isInteger(snapshot.events_failed) && snapshot.events_failed > 0) {
       $('odds-status').textContent += ' Some game prices could not be loaded.';

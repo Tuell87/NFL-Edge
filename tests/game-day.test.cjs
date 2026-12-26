@@ -22,7 +22,7 @@ function elements() {
 }
 function sandbox(extras = {}) {
   const {document, get} = elements();
-  const context = {document, URLSearchParams, Date: class extends Date {static now() {return now}}, ...extras};
+  const context = {GameIdentity:require('../game-identity.js'), document, URLSearchParams, Date: class extends Date {static now() {return now}}, ...extras};
   vm.createContext(context);
   vm.runInContext(code, context);
   return {context, get};

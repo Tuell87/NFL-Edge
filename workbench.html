@@ -43,10 +43,10 @@ select{min-height:44px} .card [hidden]{display:none}
   <h2 id="slip-heading">Compare prices &amp; payouts</h2>
   <p class="muted small">Choose a game or player and market. A published price is not a projection. Select a price to calculate a payout; if none is available, leave it blank unless you have a price to enter manually.</p>
   <p class="muted small">Browse published individual prices or enter odds manually. No combination probability or combined price is inferred from individual legs.</p>
-  <p id="slip-game-scope" hidden><span id="slip-game-name"></span> <button type="button" id="slip-clear-game">Show all games</button></p>
+  <p id="slip-game-scope" hidden><span id="slip-game-name"></span> <a id="slip-game-return" hidden>Return to this game</a> <button type="button" id="slip-clear-game">Show all games</button></p>
   <p><a href="./#odds">Anytime TD by Game</a> · <a href="./#rewards">Boost &amp; bonus calculator</a></p>
   <label for="slip-game-picker">Game</label>
-  <select id="slip-game-picker"><option value="">All games with published prices</option></select>
+  <select id="slip-game-picker"><option value="">All published prices / no game selected</option></select>
   <label for="slip-market">Market</label>
   <select id="slip-market"><option value="">All published markets</option><option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Game total</option><option value="player_anytime_td">Anytime touchdown</option><option value="player_rush_yds">Rushing yards</option><option value="player_reception_yds">Receiving yards</option></select>
   <label for="slip-player">Choose a player (player props only)</label>
@@ -232,7 +232,9 @@ select{min-height:44px} .card [hidden]{display:none}
 <div class="grid"><div class="card"><div class="muted small">Sportsbook break-even chance</div><div class="stat" id="breakeven">—</div></div><div class="card"><div class="muted small">Potential profit if successful</div><div class="stat" id="profit">—</div></div><div class="card"><div class="muted small">Estimated expected net value</div><div class="stat" id="ev">—</div></div><div class="card"><div class="muted small">Your probability edge vs break-even</div><div class="stat" id="edge">—</div></div></div>
 <div class="card"><h2>Important limitations</h2><ul class="muted"><li>Sportsbook odds include margin; break-even chance is not a no-vig fair probability.</li><li>Expected value is meaningful only if your estimated probability is reliable and independent of the odds.</li><li>Positive calculated EV does not guarantee a winning wager or long-term profitability.</li><li>No data is sent to a sportsbook or stored on a server.</li></ul></div>
 </details>
-</main><script>
+</main><script src="./live-scoreboard.js"></script>
+<script src="./game-identity.js"></script>
+<script>
 'use strict';
 const $=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
@@ -426,6 +428,10 @@ const slip = [];
 const slipTdMarket = 'player_anytime_td';
 let slipKickoffFilter = Date.parse(params.get('filterKickoff'));
 let slipGameFilter = (params.get('filterGame') || '').trim();
+let slipGameId = params.get('filterGameId') || '';
+let slipSchedule = [];
+let slipScheduleReady = false;
+let slipScheduleAttempted = false;
 if (params.get('filterMarket') === slipTdMarket) $('slip-market').value = slipTdMarket;
 $('slip-game-scope').hidden = !slipGameFilter;
 $('slip-game-name').textContent = slipGameFilter;
@@ -483,26 +489,13 @@ function publishedFresh(row, now = Date.now()) {
    entry?.status === 'ambiguous_identity' && entry.provider === row.provider && entry.market === row.market
    && nameKey(entry.event) === nameKey(row.event) && Math.abs(Date.parse(entry.commence_time) - kickoff) <= 1800000));
 }
-function validGameQuote(row) {
- const teams = typeof row?.event === 'string' ? row.event.split(' @ ') : [];
- if (teams.length !== 2 || teams.some(team => !team.trim()) || teams[0] === teams[1] || row.player !== '') return false;
- if (row.market === 'totals') return ['Over','Under'].includes(row.side) && Number.isFinite(row.line);
- if (!teams.includes(row.side)) return false;
- return row.market === 'h2h' ? row.line === null : row.market === 'spreads' && Number.isFinite(row.line);
-}
 function snapshotSelections(data, now) {
  if (!data || !slipFreshTimestamp(data.updated_at, now)) return [];
- const players = data.status === 'ok' && Array.isArray(data.markets) ? data.markets.filter(row => {
-  if (typeof row?.market !== 'string' || !row.market.startsWith('player_')
-      || typeof row.player !== 'string' || !row.player.trim() || typeof row.side !== 'string' || !row.side.trim()) return false;
-  if (row.market === slipTdMarket) return row.side.trim().toLowerCase() === 'yes' && (row.line === null || row.line === undefined);
-  return Number.isFinite(row.line) && ['over','under'].includes(row.side.trim().toLowerCase());
- }) : [];
- const games = Array.isArray(data.game_markets) ? data.game_markets.filter(validGameQuote) : [];
- return [...players, ...games]
-  .filter(row => typeof row.event === 'string' && row.event.trim() && slipPriceValid(row.odds)
-    && Date.parse(row.commence_time) > now && slipFreshTimestamp(row.bookmaker_updated, now))
-  .sort((a,b) => a.event.localeCompare(b.event) || a.player.localeCompare(b.player) || slipLabel(a).localeCompare(slipLabel(b)));
+ const players = data.status === 'ok' && Array.isArray(data.markets) ? data.markets.filter(row=>typeof row?.market==='string'&&row.market.startsWith('player_')) : [];
+ const games = Array.isArray(data.game_markets) ? data.game_markets.filter(row=>typeof row?.market==='string'&&!row.market.startsWith('player_')) : [];
+ return [...players,...games].filter(row=>GameIdentity.validQuote(row)
+   && Date.parse(row.commence_time)>now && slipFreshTimestamp(row.bookmaker_updated,now))
+  .sort((a,b)=>a.event.localeCompare(b.event)||a.player.localeCompare(b.player)||slipLabel(a).localeCompare(slipLabel(b)));
 }
 function exactQuoteMath(a, b) {
  const valid = price => Number.isInteger(price) && Math.abs(price) >= 100 && Math.abs(price) <= 100000;
@@ -513,7 +506,41 @@ function exactQuoteMath(a, b) {
   better: Math.abs(delta) < 1e-12 ? 'equal' : delta > 0 ? 'B' : 'A',
   difference:10 * Math.abs(delta)};
 }
+function providerQuoteKey(row) {
+ const id = row.provider_event_id;
+ return JSON.stringify([row.provider||'',id == null || id==='' ? [slipSearchKey(row.event),Date.parse(row.commence_time)] : String(id),
+  row.market,slipSearchKey(row.player||''),slipSearchKey(row.side||''),String(row.line??'')]);
+}
+function canonicalQuoteKey(row,game){
+ return game ? JSON.stringify([game.id,Date.parse(game.start),row.market,slipSearchKey(row.player||''),slipSearchKey(row.side||''),String(row.line??'')]) : null;
+}
+function independentBindingForQuote(row,now=Date.now()){
+ if(!slipScheduleReady)return null;
+ const matches=GameIdentity.candidates(row,slipSchedule).filter(game=>GameIdentity.resolve(game,slipSchedule,slipData,now).rows.includes(row));
+ return matches.length===1?matches[0]:null;
+}
+function bindingForQuote(row,now=Date.now()){
+ return slipGameFilter ? selectedScheduleGame() : independentBindingForQuote(row,now);
+}
+function globalQuoteScopeRejected(row,now=Date.now()){
+ return !slipGameFilter && (!slipScheduleReady || (GameIdentity.possibleCandidates(row,slipSchedule).length>0 && !independentBindingForQuote(row,now)));
+}
+function providerOnlyStillValid(row,now=Date.now()){
+ return slipScheduleReady && GameIdentity.possibleCandidates(row,slipSchedule).length===0;
+}
+function exactLegacyKey(row,event,kickoff){
+ if(typeof event!=='string'||!Number.isFinite(kickoff)||typeof row.market!=='string'||typeof row.side!=='string'||!row.side.trim())return null;
+ const line=row.line==null||row.line===''?null:Number(row.line);
+ const normalized={...row,event,player:row.player||'',line,odds:100};
+ if(!GameIdentity.validQuote(normalized))return null;
+ return JSON.stringify([slipSearchKey(event),kickoff,row.market,slipSearchKey(normalized.player),slipSearchKey(row.side),String(line??'')]);
+}
+function boundQuoteCurrent(row,binding,now=Date.now()){
+ const games=slipSchedule.filter(game=>GameIdentity.same(game,binding));
+ return games.length===1 && GameIdentity.resolve(games[0],slipSchedule,slipData,now).rows.includes(row);
+}
 let priceReference = null;
+let priceReferenceGame = null;
 function renderPriceCheck() {
  const a = Number($('price-check-a').value), b = Number($('price-check-b').value);
  const output = $('price-check-result');
@@ -522,9 +549,10 @@ function renderPriceCheck() {
   const age = Date.now() - Date.parse(priceReference.bookmaker_updated);
   $('price-check-reference').textContent = 'Quote A: ' + $('price-check-selection').value + '. Published snapshot, not an executable quote. '
     + (age > 900000 ? 'Older than 15 minutes; historical comparison only. ' : 'Recent snapshot, not live-verified. ')
+    + (priceReferenceGame ? 'ESPN game identity verified at selection. ' : 'Provider event only; no matching ESPN identity at selection. ')
     + quoteSource(priceReference);
  }
- if (priceReference && !publishedFresh(priceReference)) {
+ if (priceReference && (!publishedFresh(priceReference) || (priceReferenceGame ? !boundQuoteCurrent(priceReference,priceReferenceGame) : !providerOnlyStillValid(priceReference)))) {
   output.textContent = 'The selected snapshot is now stale or its game has started. Clear it and enter both verified prices manually.';
   return;
  }
@@ -549,12 +577,13 @@ function useSelectedPrice() {
  const choice = $('slip-quote').value;
  if (choice === '') return;
  const row = publishedProps[Number(choice)];
- if (!row || !publishedFresh(row)) {
+ if (!row || !publishedFresh(row) || (slipGameFilter && !scopedRows().rows.includes(row)) || globalQuoteScopeRejected(row)) {
   $('slip-error').textContent = 'That snapshot price is no longer available. Choose a newer quote or enter both prices manually.';
   return;
  }
  $('slip-error').textContent = '';
  priceReference = row;
+ priceReferenceGame = bindingForQuote(row);
  const label = slipLabel(row) + ' · ' + row.event + ' · ' + new Date(row.commence_time).toISOString();
  $('price-check-selection').value = label;
  $('price-check-selection').readOnly = true;
@@ -570,6 +599,7 @@ function useSelectedPrice() {
 }
 function clearPriceReference() {
  priceReference = null;
+ priceReferenceGame = null;
  for (const id of ['price-check-selection','price-check-a','price-check-b']) {
   $(id).value = ''; $(id).readOnly = false;
  }
@@ -581,7 +611,7 @@ function clearPriceReference() {
  $('price-check-selection').focus();
 }
 function oldLeg(leg, now) {
- return (leg.kind === 'published' && !publishedFresh(leg.row, now))
+ return (leg.kind === 'published' && (!publishedFresh(leg.row, now) || (leg.espnGame ? !boundQuoteCurrent(leg.row,leg.espnGame,now) : !providerOnlyStillValid(leg.row,now))))
    || (leg.kind === 'linked' && ((leg.updated && !slipFreshTimestamp(leg.updated, now))
        || (Number.isFinite(leg.kickoff) && leg.kickoff <= now)));
 }
@@ -604,9 +634,8 @@ function renderCoverage() {
   not_configured:'not configured', failed:'failed', not_attempted:'not attempted',
   fallback_not_needed:'fallback not needed', unsupported_market:'unsupported market', stale:'stale quote',
   timestamp_unknown:'quote time unknown', ambiguous_identity:'ambiguous game identity'};
- const entries = slipData.coverage.filter(r => typeof r?.event === 'string' && typeof r.market === 'string' &&
-   (!market || r.market === market) && (!slipGameFilter || (slipSearchKey(r.event) === slipSearchKey(slipGameFilter) &&
-   (!Number.isFinite(slipKickoffFilter) || Date.parse(r.commence_time) === slipKickoffFilter))));
+ const coverageRows = slipGameFilter ? scopedRows().coverage : slipData.coverage;
+ const entries=coverageRows.filter(r=>typeof r?.event==='string' && typeof r.market==='string' && (!market || r.market===market));
  if (!entries.length) {
   output.textContent = 'Coverage unknown for this selection: no matching provider-market report.';
   return;
@@ -680,7 +709,7 @@ function renderSlip() {
 }
 
 function addSlipLeg(leg) {
- if (slip.some(existing => existing.key === leg.key)) {
+ if (slip.some(existing => existing.key === leg.key || (leg.exactKey && leg.exactKey===existing.exactKey) || (leg.semanticKey && leg.semanticKey===(existing.semanticKey || (existing.kind==='published' && canonicalQuoteKey(existing.row,independentBindingForQuote(existing.row))))))) {
   $('slip-error').textContent = 'This selection is already on the slip.';
   return false;
  }
@@ -704,26 +733,71 @@ function slipPlayerOptions(teams, props, game) {
  return [...names.values()].sort(nameOrder.compare);
 }
 
+function selectedScheduleGame() {
+ if (!slipGameFilter || !Number.isFinite(slipKickoffFilter)) return null;
+ const candidates = slipSchedule.filter(game=>GameIdentity.valid(game)
+  && GameIdentity.name(GameIdentity.event(game))===GameIdentity.name(slipGameFilter)
+  && Date.parse(game.start)===slipKickoffFilter && (!slipGameId || game.id===slipGameId));
+ return candidates.length===1 ? candidates[0] : null;
+}
+function scopedRows(now=Date.now()) {
+ const game=selectedScheduleGame();
+ return game ? GameIdentity.resolve(game,slipSchedule,slipData,now) : {rows:[],coverage:[],ambiguous:false,unmatched:true};
+}
+function showGameReturn() {
+ const game=selectedScheduleGame(), link=$('slip-game-return');
+ link.hidden=!game;
+ if(game){
+  const from=['games','weekly-td'].includes(params.get('from')) ? params.get('from') : 'games';
+  link.href='./game.html?'+new URLSearchParams({id:game.id,from});
+ }
+}
 function renderSlipGames() {
  const picker = $('slip-game-picker');
  const selected = Number.isFinite(slipKickoffFilter) && slipGameFilter
-  ? JSON.stringify([slipGameFilter,slipKickoffFilter]) : '';
+  ? JSON.stringify([slipGameFilter,slipKickoffFilter,slipGameId]) : '';
  const events = new Map();
- for (const row of publishedProps.filter(row => publishedFresh(row))) {
-  const start = Date.parse(row.commence_time);
-  const key = JSON.stringify([row.event,start]);
-  events.set(key,new Option(row.event + ' · ' + new Date(start).toLocaleString(),key));
+ for (const game of slipSchedule.filter(g=>GameIdentity.upcoming(g,Date.now()))) {
+  const start=Date.parse(game.start), event=GameIdentity.event(game);
+  const key=JSON.stringify([event,start,game.id]);
+  events.set(key,new Option(event+' · '+new Date(start).toLocaleString(),key));
  }
- // Preserve a deep-linked scope even if only manual entry is available.
- if (selected && !events.has(selected)) events.set(selected,new Option(slipGameFilter + ' · no matching snapshot',selected));
- picker.replaceChildren(new Option('All games with published prices',''),...events.values());
- picker.value = selected;
+ // Keep a selected exact scope visible even if the odds feed fails or the schedule no longer validates it.
+ if(selected && !events.has(selected))events.set(selected,new Option(slipGameFilter+' · selected scope (check schedule)',selected));
+ picker.replaceChildren(new Option('All published prices / no game selected',''),...events.values());
+ picker.value=selected;
+ showGameReturn();
+}
+let slipScheduleRequest=null;
+let slipScheduleReadAt=-Infinity;
+async function loadSlipSchedule() {
+ if(slipScheduleRequest)return slipScheduleRequest;
+ if(Date.now()-slipScheduleReadAt<60000)return;
+ slipScheduleReadAt=Date.now();
+ slipScheduleRequest=refreshSlipSchedule().finally(()=>{slipScheduleRequest=null;});
+ return slipScheduleRequest;
+}
+async function refreshSlipSchedule() {
+ let next=[];
+ try {
+  const data=await LiveScoreboard.load(fetch);
+  next=Array.isArray(data.games)?data.games:[];
+ } catch {}
+ // Evaluate the actual current draft immediately before replacing the schedule,
+ // not the controls that were selected when the asynchronous request started.
+ const previous=manualScopeKey();
+ slipSchedule=next;
+ slipScheduleAttempted=true;
+ slipScheduleReady=next.some(game=>GameIdentity.valid(game)&&GameIdentity.fresh(game.score_checked_at,Date.now()));
+ const selected=selectedScheduleGame();
+ if(selected && !slipGameId){slipGameId=selected.id;}
+ renderSlipGames();renderSlipPlayers();filterSlipProps();resetManualScope(previous);renderSlip();renderPriceCheck();
+ if($('slip-quote').options.length===1)$('slip-manual').open=true;
 }
 function renderSlipPlayers() {
  const picker = $('slip-player');
  const selected = picker.value;
- const props = slipGameFilter ? publishedProps.filter(row => slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
-  && (!Number.isFinite(slipKickoffFilter) || Date.parse(row.commence_time) === slipKickoffFilter)) : publishedProps;
+ const props = slipGameFilter ? scopedRows().rows : publishedProps;
  const players = slipPlayerOptions(slipRoster, props, slipGameFilter);
  picker.replaceChildren(new Option('All players', ''), ...players.map(name => new Option(name, slipSearchKey(name))));
  picker.value = players.some(name => slipSearchKey(name) === selected) ? selected : '';
@@ -736,10 +810,11 @@ function filterSlipProps(options = {}) {
  const query = slipSearchKey($('slip-search').value.trim()).split(/\s+/);
  const market = $('slip-market').value;
  const player = $('slip-player').value;
+ const scope = slipGameFilter ? scopedRows() : null;
+ const allowed = scope ? new Set(scope.rows) : null;
  const matching = publishedProps.flatMap((row, index) => {
   const label = slipLabel(row) + ' · ' + row.event + (Number.isFinite(Date.parse(row.commence_time)) ? ' · ' + new Date(row.commence_time).toLocaleString() : '');
-  const gameMatches = !slipGameFilter || (slipSearchKey(row.event) === slipSearchKey(slipGameFilter)
-   && (!Number.isFinite(slipKickoffFilter) || Date.parse(row.commence_time) === slipKickoffFilter));
+  const gameMatches = allowed ? allowed.has(row) : !globalQuoteScopeRejected(row);
   return publishedFresh(row) && gameMatches && (!player || slipSearchKey(row.player.trim()) === player) && (!market || market === row.market) && query.every(word => slipSearchKey(label).includes(word))
    ? [new Option(label + ' · ' + slipAmerican(row.odds) + ' · ' + quoteSource(row), String(index))] : [];
  });
@@ -750,8 +825,10 @@ function filterSlipProps(options = {}) {
  $('slip-add').disabled = $('slip-quote').value === '';
  $('slip-compare').disabled = $('slip-quote').value === '';
  if (publishedProps.length) {
-  $('slip-feed').textContent = matching.length
+  $('slip-feed').textContent = !slipScheduleReady ? (slipScheduleAttempted ? 'Schedule unavailable; published quotes withheld. Enter a line manually.' : 'Checking schedule before showing published prices…') : matching.length
    ? matching.length + ' matching published prices. Historical snapshots are not executable quotes.'
+   : scope?.ambiguous ? 'Provider game identity is ambiguous. Enter an exact line manually.'
+   : scope?.unmatched ? 'A matching schedule game and provider kickoff could not be verified. No prices are shown.'
    : 'No current matching prices in the snapshot. You can enter a line manually.';
  }
 }
@@ -772,7 +849,7 @@ async function loadSlipProps() {
   renderSlipPlayers();
   filterSlipProps();
  } catch {
-  renderCoverage();
+  renderSlipGames();renderCoverage();
   $('slip-feed').textContent = 'Current snapshot prices are unavailable. Enter a line manually.';
  } finally {
   if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
@@ -783,11 +860,11 @@ let manualPriceBinding = null;
 let manualDraftSelection = '';
 let manualLastScope = null;
 function manualGameIdentity() {
- return slipGameFilter && Number.isFinite(slipKickoffFilter)
-  ? slipGameFilter + '|' + new Date(slipKickoffFilter).toISOString() : '';
+ const game=selectedScheduleGame();
+ return GameIdentity.manualScope(game,Date.now()) ? game.id + '|' + new Date(game.start).toISOString() : '';
 }
 function manualScopeKey() {
- return JSON.stringify([slipGameFilter, Number.isFinite(slipKickoffFilter) ? slipKickoffFilter : null,
+ return JSON.stringify([slipGameFilter, slipGameId, Number.isFinite(slipKickoffFilter) ? slipKickoffFilter : null, manualGameIdentity(),
   $('slip-market').value, $('slip-player').value, $('slip-search').value]);
 }
 function manualQuoteKey() {
@@ -797,7 +874,7 @@ function showManualScope() {
  const game = manualGameIdentity();
  $('slip-manual-scope').textContent = game ? 'Game: ' + slipGameFilter + ' · ' + new Date(slipKickoffFilter).toISOString()
    + '. Enter the exact player or side, market and threshold; then enter the price.'
-  : slipGameFilter ? 'This game has no exact kickoff. Clear the game filter before entering an unscoped selection.'
+  : slipGameFilter ? 'Selected game is not verified in this schedule. Clear the game filter for unscoped manual entry.'
   : 'No game selected. Include the exact game, player or side, market and line before entering the price.';
 }
 function invalidateManualPrice() {
@@ -830,23 +907,25 @@ $('slip-manual-price').addEventListener('input', () => {
 $('slip-clear-game').addEventListener('click', () => {
  const previous = manualScopeKey();
  slipGameFilter = '';
+ slipGameId = '';
  slipKickoffFilter = NaN;
  $('slip-game-picker').value = '';
  $('slip-game-scope').hidden = true;
  renderSlipPlayers();
  filterSlipProps();
- resetManualScope(previous);
+ resetManualScope(previous);showGameReturn();
  $('slip-player').focus();
 });
 $('slip-game-picker').addEventListener('change', () => {
  const previous = manualScopeKey();
  const value = $('slip-game-picker').value;
- [slipGameFilter,slipKickoffFilter] = value ? JSON.parse(value) : ['',NaN];
+ [slipGameFilter,slipKickoffFilter,slipGameId] = value ? JSON.parse(value) : ['',NaN,''];
+ slipGameId ||= '';
  $('slip-game-name').textContent = slipGameFilter;
  $('slip-game-scope').hidden = !slipGameFilter;
  renderSlipPlayers();
  filterSlipProps();
- resetManualScope(previous);
+ resetManualScope(previous);showGameReturn();
  if ($('slip-quote').options.length === 1) $('slip-manual').open = true;
 });
 $('slip-player').addEventListener('change', () => {
@@ -884,14 +963,17 @@ $('slip-add').addEventListener('click', () => {
  if (value === '') return;
  const row = publishedProps[Number(value)];
  const now = Date.now();
- if (!row || !publishedFresh(row, now)) {
+ if (!row || !publishedFresh(row, now) || (slipGameFilter && !scopedRows(now).rows.includes(row)) || globalQuoteScopeRejected(row,now)) {
   $('slip-error').textContent = 'This snapshot price is out of date. Refresh the page for current selections.';
   return;
  }
  const label = slipLabel(row);
- const game = row.event + '|' + new Date(row.commence_time).toISOString();
- addSlipLeg({label, game, key: slipKey(row, game), price: row.odds,
-  kind: 'published', row, source: row.event + ' · ' + quoteSource(row)});
+ const selectedGame=bindingForQuote(row,now);
+ const game = selectedGame ? selectedGame.id + '|' + new Date(selectedGame.start).toISOString()
+  : row.event + '|' + new Date(row.commence_time).toISOString();
+ addSlipLeg({label, game, key: providerQuoteKey(row), semanticKey:canonicalQuoteKey(row,selectedGame), exactKey:exactLegacyKey(row,row.event,Date.parse(row.commence_time)), price: row.odds,
+  kind: 'published', row, espnGame:selectedGame, source: row.event + (selectedGame ? ' · ESPN kickoff ' + new Date(selectedGame.start).toISOString()
+    + ' · Provider kickoff ' + new Date(row.commence_time).toISOString() : ' · Provider event only; no matching ESPN identity at selection') + ' · ' + quoteSource(row)});
 });
 $('slip-add-manual').addEventListener('click', () => {
  const label = $('slip-manual-name').value.trim();
@@ -923,10 +1005,11 @@ $('slip-add-manual').addEventListener('click', () => {
 for (const id of ['slip-stake', 'slip-combined-price']) $(id).addEventListener('input', renderSlip);
 $('slip-mode').addEventListener('change', renderSlip);
 function checkWorkbenchAge() { renderSlipGames(); filterSlipProps({preserveBlank:true}); renderSlip(); renderPriceCheck(); }
-window.addEventListener('pageshow', checkWorkbenchAge);
-window.addEventListener('focus', checkWorkbenchAge);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWorkbenchAge(); });
-setInterval(checkWorkbenchAge, 60000);
+function refreshWorkbenchAge(){checkWorkbenchAge();void loadSlipSchedule();}
+window.addEventListener('pageshow', refreshWorkbenchAge);
+window.addEventListener('focus', refreshWorkbenchAge);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshWorkbenchAge(); });
+setInterval(refreshWorkbenchAge,60000);
 if (selection && slipPriceValid(price)) {
  let game = '';
  const kickoff = Date.parse(params.get('kickoff'));
@@ -940,7 +1023,7 @@ if (selection && slipPriceValid(price)) {
   $('slip-error').textContent = 'The linked price is out of date or the game has started. Choose a current price below.';
  } else {
   addSlipLeg({label, game, key: game && prop.market ? slipKey(prop, game) : selection + '|' + game,
-   price, kind: 'linked', updated, kickoff, source: updated !== null ? event + ' · Linked, unverified input · ' + new Date(updated).toISOString()
+   price, kind: 'linked', exactKey:exactLegacyKey(prop,event,kickoff), updated, kickoff, source: updated !== null ? event + ' · Linked, unverified input · ' + new Date(updated).toISOString()
     : 'Linked, unverified input · no source timestamp'});
  }
  if (event && !slipGameFilter) {
@@ -956,6 +1039,7 @@ syncSlipMarketControls();
 manualLastScope = manualScopeKey();
 showManualScope();
 renderPriceCheck();
+loadSlipSchedule();
 loadSlipProps();
 playerFeed('rosters').then(data => {
  slipRoster = Array.isArray(data.teams) ? data.teams : [];
