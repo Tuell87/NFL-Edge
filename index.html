@@ -482,7 +482,9 @@ async function refreshWeeklyStats() {
    if (g.state!=='post') return false;
    const scheduleScoreComplete=[g.home.score,g.away.score].every(score=>/^\d+$/.test(String(score ?? '')));
    const summaryScoreComplete=cached?.state==='post' && !partialFinal;
-   return partialFinal || (!scheduleScoreComplete && !summaryScoreComplete)
+   const discrepancy=scheduleScoreComplete && summaryScoreComplete
+    && (Number(g.home.score)!==cached.homeScore || Number(g.away.score)!==cached.awayScore);
+   return partialFinal || discrepancy || (!scheduleScoreComplete && !summaryScoreComplete)
     || ((cached?.state!=='post' || cached?.scorers===null) && !Array.isArray(weeklyTdResults?.[g.id]?.touchdown_scorers));
   });
   for (let i=0;i<games.length;i+=4) {
@@ -525,13 +527,10 @@ function renderWeeklyTd(pricedGames) {
    link.href = './game.html?id=' + encodeURIComponent(game.id) + '&from=weekly-td';
    item.append(link);
   } else if (gameGroup(game) === 'final') {
-   const score = [game.away.score, game.home.score];
-   if (score.every(value => value !== null && value !== undefined)) {
-    item.append(node('p', 'small muted', 'Final · ' + score.join('–')));
-   }
+   item.append(node('p','small muted',LiveGame.finalScoreText(game,live,LiveScoreboard.label(game,fmtDate))));
    if (live?.data?.state === 'post' && (Array.isArray(live.data.scorers) || !Array.isArray(weeklyTdResults?.[game.id]?.touchdown_scorers))) {
     const detail = node('section','live-game-detail');
-    LiveGame.render(detail,live,game,node,fmtDate,expanded.has(String(game.id)));
+    LiveGame.render(detail,live,game,node,fmtDate,expanded.has(String(game.id)),true);
     item.append(detail);
     root.append(item);
     continue;

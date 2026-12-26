@@ -91,14 +91,27 @@ const LiveGame = (() => {
     } finally { clearTimeout(timer); }
   }
   const statText = (p,fields) => fields.filter(([k])=>Number.isInteger(p[k])).map(([k,label])=>p[k]+' '+label).join(' · ');
-  function render(root, record, game, make, format, expanded) {
+  function finalScoreText(game, record, scoreboardLabel) {
+    const pair=(away,home)=>[away,home].map(numeric).every(n=>n!==null && n>=0) ? [Number(away),Number(home)].join('–') : null;
+    const scoreboard=pair(game.away.score,game.home.score);
+    const summary=record?.data?.state==='post' ? pair(record.data.awayScore,record.data.homeScore) : null;
+    const summaryLabel=record?.stale?'last ESPN summary (not current)':'ESPN summary';
+    if(scoreboard && summary) {
+      if(scoreboard!==summary) return 'Final score discrepancy · '+scoreboardLabel+': '+scoreboard+' · '+summaryLabel+': '+summary+' · awaiting agreement';
+      return 'Final · '+scoreboard+' · '+scoreboardLabel+' and '+summaryLabel+' agree';
+    }
+    if(scoreboard) return 'Final · '+scoreboard+' · '+scoreboardLabel;
+    if(summary) return 'Final · '+summary+' · '+summaryLabel;
+    return 'Final score incomplete';
+  }
+  function render(root, record, game, make, format, expanded, omitScore=false) {
     const wasOpen = expanded ?? root.querySelector?.("details[data-live-game]")?.open ?? false;
     root.replaceChildren();
     if (!record) {root.append(make('p','small muted','Checking live ESPN player stats…'));return;}
     const data = record.data;
     if (!data) {root.append(make('p','small muted','Live player data unavailable. No live prices or picks verified.'));return;}
-    root.append(make('p','small muted',(record.stale?'Last ESPN check (not current)':'ESPN game stats')+' · '+format(data.checkedAt)+' · '+data.status+
-      (data.awayScore === null || data.homeScore === null ? (data.state==='post'?' · Final score incomplete':'') : ' · '+data.awayScore+'–'+data.homeScore)));
+    root.append(make('p','small muted',(record.stale?'Last ESPN check (not current)':'ESPN game stats')+' · '+format(data.checkedAt)+(omitScore?'':' · '+data.status+
+      (data.awayScore === null || data.homeScore === null ? (data.state==='post'?' · Final score incomplete':'') : ' · '+data.awayScore+'–'+data.homeScore))));
     root.append(make('h4','','Touchdowns reported'+(data.state==='post'?'':' so far')));
     if (data.scorers?.length) {
       const list=make('ul');
@@ -143,6 +156,6 @@ const LiveGame = (() => {
     }
     root.append(make('p','small muted','Only reported stats are shown; missing stats and current on-field availability are not assumed.'));
   }
-  return {load,normalize,render};
+  return {load,normalize,render,finalScoreText};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = LiveGame;

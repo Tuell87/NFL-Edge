@@ -1,5 +1,5 @@
 const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs');
-const {normalize,load,render}=require('../live-game.js');
+const {normalize,load,render,finalScoreText}=require('../live-game.js');
 const game={id:'1234',state:'in',home:{name:'Home',abbreviation:'H'},away:{name:'Away',abbreviation:'A'}};
 const team=(side,abbr)=>({homeAway:side,team:{abbreviation:abbr},score:'7'});
 const athlete=(id,name,stats)=>({athlete:{id,displayName:name},stats});
@@ -70,7 +70,7 @@ test('weekly screen ranks live games first, displays active stats without waitin
  const make=(tag,cls,text='')=>({tag,cls,text,c:[],attrs:{},append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},querySelector(){return this.c.find(d=>d.tag==='details'&&d.attrs['data-live-game'])},querySelectorAll(){return this.c.flatMap(d=>[...(d.tag==='details'&&d.open&&d.attrs['data-live-game']?[d]:[]),...d.querySelectorAll()])}});
  const elements=new Map(), $=id=>{if(!elements.has(id))elements.set(id,make('div'));return elements.get(id)};
  const live={...game,start:'2026-12-25T20:00Z',schedule_week:'current'}, final={...game,id:'999',state:'post',start:'2026-12-24T20:00Z',schedule_week:'current'};
- const context={currentGames:[final,live],tdScheduleReady:true,weeklyLive:new Map([[game.id,{data:normalize(game,fixture()),stale:false}]]),weeklyTdResults:{999:{touchdown_scorers:[]}},node:make,$,fmtDate:x=>x,LiveGame:{render},gameGroup:g=>({pre:'scheduled',in:'live',post:'final'})[g.state],Date,encodeURIComponent};
+ const context={currentGames:[final,live],tdScheduleReady:true,weeklyLive:new Map([[game.id,{data:normalize(game,fixture()),stale:false}]]),weeklyTdResults:{999:{touchdown_scorers:[]}},node:make,$,fmtDate:x=>x,LiveGame:{render,finalScoreText},LiveScoreboard:require('../live-scoreboard.js'),gameGroup:g=>({pre:'scheduled',in:'live',post:'final'})[g.state],Date,encodeURIComponent};
  vm.createContext(context);vm.runInContext(weekly+'\n'+renderer+'\nrenderWeeklyTd([])',context);
  const flatten=node=>[node.text,...node.c.flatMap(flatten)].join(' ');
  assert.match(flatten($('weekly-td-games').c[0]),/In-game usage leaders.*Runner · 6 reported opportunities/);
@@ -78,6 +78,22 @@ test('weekly screen ranks live games first, displays active stats without waitin
  const disclosure=$('weekly-td-games').c[0].c.find(d=>d.cls==='live-game-detail').querySelector();disclosure.open=true;
  vm.runInContext('renderWeeklyTd([])',context);
  assert.equal($('weekly-td-games').c[0].c.find(d=>d.cls==='live-game-detail').querySelector().open,true);
+ // One final readout, including when the two sources disagree.
+ final.away.score='20';final.home.score='17';final.score_source='espn';
+ const summary={...normalize(game,fixture()),state:'post',status:'Final',awayScore:21,homeScore:17};
+ context.weeklyLive.set(final.id,{data:summary,stale:false});
+ vm.runInContext('renderWeeklyTd([])',context);
+ let score=flatten($('weekly-td-games').c[1]);
+ assert.match(score,/Final score discrepancy.*ESPN scoreboard: 20–17.*ESPN summary: 21–17/);
+ assert.equal((score.match(/21–17/g)||[]).length,1);
+ summary.awayScore=20;vm.runInContext('renderWeeklyTd([])',context);
+ score=flatten($('weekly-td-games').c[1]);assert.equal((score.match(/20–17/g)||[]).length,1);
+ assert.match(score,/Final · 20–17/);
+ final.away.score=null;vm.runInContext('renderWeeklyTd([])',context);
+ assert.match(flatten($('weekly-td-games').c[1]),/Final · 20–17 · ESPN summary/);
+ summary.awayScore=null;vm.runInContext('renderWeeklyTd([])',context);
+ assert.match(flatten($('weekly-td-games').c[1]),/Final score incomplete/);
+
 });
 
 test('pregame detail installs timer before kickoff, transitions without reload, and hides old prices',async()=>{
@@ -139,4 +155,7 @@ test('weekly board retries partial final score until complete even with a publis
  scheduled.state='post';
  await refresh();assert.equal(calls,2);
  await refresh();assert.equal(calls,2);
+ scheduled.home={...scheduled.home,score:'17'};scheduled.away={...scheduled.away,score:'21'};
+ await refresh();assert.equal(calls,3);
+ scheduled.home.score='19';await refresh();assert.equal(calls,3);
 });
