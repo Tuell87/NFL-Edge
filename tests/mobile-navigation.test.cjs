@@ -66,7 +66,7 @@ test('matchup pagination can reach records beyond the old 60-row cap', async () 
    focus() { this.focused = true; },
   };
  }
- const elements = Object.fromEntries(['list', 'search', 'market', 'quality', 'status', 'checked', 'pagination', 'previous', 'next']
+ const elements = Object.fromEntries(['list', 'search', 'market', 'quality', 'status', 'checked', 'pagination', 'previous', 'next', 'planner-handoff', 'planner-handoff-status', 'selected-game-status', 'selected-game-filter']
   .map(id => [id, element()]));
  elements['search-choice'] = Object.assign(element(), {dataset: {defaultLabel: 'All players and teams'}});
  Object.defineProperty(elements['search-choice'], 'options', {get() { return this.children; }});
@@ -75,6 +75,7 @@ test('matchup pagination can reach records beyond the old 60-row cap', async () 
  const now = new Date().toISOString(), start = new Date(Date.now()+3600000).toISOString();
  const records = Array.from({length: 65}, (_, i) => ({player: 'Player ' + i, market: 'Receiving',event_id:'123',game_start:start,team:'Team A',opponent:'Team B'}));
  await vm.runInNewContext(fs.readFileSync('search-choices.js', 'utf8') + '\n' + matchups.match(/<script>([\s\S]+)<\/script>/)[1], {
+  URLSearchParams,location:{search:''},
   Option: function(text, value) { Object.assign(this, {text, value}); },
   Event: function(type) { this.type = type; },
   document: {createElement: element, getElementById: id => elements[id],addEventListener() {}},

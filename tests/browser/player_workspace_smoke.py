@@ -24,6 +24,11 @@ matchups = {"status":"ok","checked_at":NOW.isoformat(),"matchups":[
     {"event_id":"202","game_start":next_start,"player":"Same Name","team":"Team A","opponent":"Team B","market":"rushing"},
     {"event_id":"201","game_start":next_start,"player":"Mismatched date","team":"Team A","opponent":"Team B","market":"rushing"}
 ]}
+matchups["opponent_contexts"]=[{
+    "event_id":"201","game_start":start,"opponent":"Team B","status":"descriptive_only","games":3,
+    "first_game_date":(NOW-timedelta(days=20)).isoformat(),"last_game_date":(NOW-timedelta(days=2)).isoformat(),
+    "history_checked_at":NOW.isoformat(),"passing_yards_allowed":600,"pass_attempts_allowed":75,"receptions_allowed":45,
+    "def_sacks_credited":3,"def_dropbacks_proxy":78,"off_sacks_suffered":3,"off_dropbacks_proxy":63}]
 fixtures={"/data/players.json":recent,"/data/matchups.json":matchups,"/data/games.json":schedule}
 def route_handler(route):
     path=urlparse(route.request.url).path
@@ -56,6 +61,11 @@ with sync_playwright() as pw:
     page.locator("#selected-game-options input").first.check()
     expect(page.locator("#list article")).to_have_count(1)
     expect(page.locator("#list")).not_to_contain_text("Mismatched date")
+    expect(page.locator("#list")).to_contain_text("8.00 gross passing yards allowed per attempt")
+    page.get_by_role("button",name="Toggle details for Same Name").click()
+    expect(page.get_by_text("Opponent historical context (descriptive only)",exact=True)).to_be_visible()
+    expect(page.get_by_text("3.8% credited sacks per proxy dropback",exact=False)).to_be_visible()
+    expect(page.get_by_text("No reconciled rushing context",exact=False)).to_be_visible()
     page.locator("#selected-game-options input").nth(1).check()
     expect(page.locator("#list article")).to_have_count(2)
     page.select_option("#search-choice","name:Same Name")
