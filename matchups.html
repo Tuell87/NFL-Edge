@@ -8,6 +8,8 @@
 :focus-visible{outline:2px solid #55e5b3;outline-offset:2px}
 .search-picker{min-width:0}.search-picker [hidden]{display:none}.search-picker select{width:100%;min-height:44px;font-size:16px}
 @media(max-width:520px){.toolbar .search-picker{grid-column:1/-1}}
+
+.workspace-switch{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.workspace-switch a{min-height:44px;display:inline-flex;align-items:center;padding:8px 12px;border:1px solid #48627b;border-radius:8px}.workspace-switch a[aria-current]{background:#1c594d;color:white}.game-select{margin:12px 0;padding:12px;border:1px solid #38516a;border-radius:10px}.game-select summary{cursor:pointer;min-height:44px}.game-select label{display:flex;align-items:center;gap:10px;min-height:44px;margin:4px 0}.game-select input{width:22px;flex:none;height:22px}.game-select button{padding:8px;min-height:44px}.game-select [hidden]{display:none}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body>
 <nav class="mobile-sections compact-sections" aria-label="Main site sections">
@@ -16,22 +18,23 @@
   <a href="./#odds">Workbench</a>
   <a href="./#research">Research</a>
 </nav>
-<main><nav><a href="./#players">← Players</a> · <a href="./#games">Games</a> · <a href="./history.html">History</a></nav><h1>Upcoming Player Matchups</h1><p class="muted small">Compact schedule-to-player research. Roster listing is not proof of game-day availability. <strong>Injury and active status are unverified; no betting picks.</strong></p>
-<div class="toolbar"><div class="search-picker">
+<main><nav><a href="./#players">← Players</a> · <a href="./#games">Games</a> · <a href="./history.html">History</a></nav><h1>Player workspace</h1><nav class="workspace-switch" aria-label="Player workspace views"><a href="./players.html">Recent statistics</a><a href="./matchups.html" aria-current="page">Upcoming matchups</a></nav><h2>Upcoming matchups</h2><p class="muted small">Compact schedule-to-player research. Choose one or more scheduled games for this view. Recent completed-game selections do not carry over. Roster listing is not proof of game-day availability. <strong>Injury and active status are unverified; no betting picks.</strong> <a href="https://github.com/Tuell87/NFL-Edge/blob/main/docs/DEFENSE-SACKS-SHADOW.md">Opponent and sack research</a> is experimental; no validated player forecast or defense-only ranking yet.</p>
+<details class="game-select" id="selected-game-filter"><summary>Selected games · <span id="selected-game-status">All games</span></summary><div id="selected-game-options"></div><button type="button" id="selected-game-clear">Clear game selection</button></details><div class="toolbar"><div class="search-picker">
 <label for="search-choice">Player or team</label>
 <select id="search-choice" data-default-label="All players and teams">
   <option value="">All players and teams</option>
+  <option value="games">Selected games…</option>
   <option value="custom">Custom search…</option>
 </select>
 <input id="search" type="search" aria-label="Custom search" placeholder="Player or team…" hidden>
 </div><select id="market" aria-label="Filter stat market"><option value="">All markets</option></select><select id="quality" aria-label="Filter historical sample"><option value="">All samples</option><option value="sufficient_recent_sample">Recent sample</option><option value="limited_sample">Limited sample</option></select></div>
-<p id="status" role="status" class="muted small">Loading…</p><div id="list"></div>
+<p id="checked" class="muted small"></p><p id="status" role="status" class="muted small">Loading…</p><div id="list"></div>
 <div id="pagination" class="pagination" role="group" aria-label="Matchup results pages" hidden>
 <button id="previous" type="button">Previous</button><button id="next" type="button">Next</button>
 </div>
 </main><script src="./search-choices.js"></script>
-<script>'use strict';const $=id=>document.getElementById(id);const pageSize=20;let rows=[],page=0;function el(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=String(value);return n;}
-function render(){const root=$('list');root.replaceChildren();const q=$('search').value.trim().toLowerCase(),market=$('market').value,quality=$('quality').value;const filtered=rows.filter(r=>(!q||[r.player,r.team,r.opponent].some(v=>String(v||'').toLowerCase().includes(q)))&&(!market||r.market===market)&&(!quality||r.sample_quality===quality));const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
+<script>'use strict';const $=id=>document.getElementById(id);const pageSize=20;let rows=[],page=0,selectedGames=new Set(),gameChoices=new Map(),matchupStatus="loading", matchupSnapshot=null, scheduleSnapshot=null;function el(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=String(value);return n;}
+function render(){if(matchupStatus!=='loading'){const now=Date.now();const current=upcomingPlayerData(matchupSnapshot,scheduleSnapshot,now);rows=current.rows;matchupStatus=current.status;gameChoices=new Map(playerGameChoices([],scheduleSnapshot,true,now));}const root=$('list');root.replaceChildren();const q=$('search').value.trim().toLowerCase(),market=$('market').value,quality=$('quality').value;const filtered=rows.filter(r=>playerGameFilter(r,selectedGames,true,gameChoices)&&(!q||[r.player,r.team,r.opponent].some(v=>String(v||'').toLowerCase().includes(q)))&&(!market||r.market===market)&&(!quality||r.sample_quality===quality));const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
 page = Math.max(0, Math.min(lastPage, page));
 const start = page * pageSize;
 const visible = filtered.slice(start, start + pageSize);
@@ -40,9 +43,19 @@ $('previous').disabled = page === 0;
 $('next').disabled = page === lastPage;
 $('status').textContent = visible.length
   ? `Showing ${start + 1}–${start + visible.length} of ${filtered.length} matching records`
-  : rows.length ? 'No matching player records.' : 'No upcoming player matchups.';
-for(const r of visible){const item=el('article','result'),left=el('div'),title=el('strong','',String(r.player||'Unknown')+' · '+String(r.market||'Unknown market')),subtitle=el('span','muted',String(r.team||'?')+' vs '+String(r.opponent||'?')+' · '+String(r.games_sampled??'?')+' past games'),btn=el('button','','Details'),details=el('div','detail');details.hidden=true;const wrapper=el('div');left.append(title,subtitle);btn.type='button';btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Toggle details for '+String(r.player||'player'));const lines=[['Team source', r.team_source==='espn_roster_snapshot'?'ESPN roster listing':'Latest historical box score'],['Roster listing',r.roster_listing==='listed'?'Listed by ESPN ID (not active verification)':r.roster_listing==='not_found_in_snapshot'?'Not found in snapshot':'Unavailable'],['Historical sample',String(r.sample_quality||'unknown').replaceAll('_',' ')],['Sample limitations',Array.isArray(r.sample_quality_reasons)?r.sample_quality_reasons.join(', ').replaceAll('_',' '):'Unknown'],['Readiness blockers',Array.isArray(r.readiness_blockers)?r.readiness_blockers.join(', ').replaceAll('_',' '):'Verification unavailable'],['Availability','Unverified · no prediction']];for(const [label,value] of lines)details.append(el('p','',label+': '+value));btn.addEventListener('click',()=>{details.hidden=!details.hidden;btn.setAttribute('aria-expanded',String(!details.hidden));btn.textContent=details.hidden?'Details':'Close';});item.append(left,btn);wrapper.append(item,details);root.append(wrapper);}}
-async function load(){try{const res=await fetch('./data/matchups.json',{cache:'no-store'});if(!res.ok)throw Error('missing');const data=await res.json();rows=Array.isArray(data.matchups)?data.matchups:[];if ($('search-choice')) updateSearchChoices(rows, ["player","team","opponent"]);const market=$('market');for(const value of [...new Set(rows.map(r=>r.market).filter(Boolean))].sort()){const option=el('option','',value);option.value=value;market.append(option);}render();}catch(e){$('status').textContent='Matchup data unavailable';}}
+  : matchupStatus==='loading' ? 'Loading…' : matchupStatus==='unavailable' ? 'Matchup data unavailable.' : matchupStatus==='stale' ? 'Matchup snapshot stale or missing its checked time; upcoming results withheld.' : matchupStatus==='schedule_unavailable' ? 'Upcoming schedule unavailable or stale; matchup results withheld.' : selectedGames.size ? (rows.some(r=>playerGameFilter(r,selectedGames,true,gameChoices)) ? 'No matching player records for the selected filters.' : 'No matchup rows for selected games in this snapshot; coverage is not guaranteed.') : rows.length ? 'No matching player records.' : 'No verified upcoming matchup rows in this snapshot; coverage is not guaranteed.';
+for(const r of visible){const item=el('article','result'),left=el('div'),title=el('strong','',String(r.player||'Unknown')+' · '+String(r.market||'Unknown market')),subtitle=el('span','muted',String(r.team||'?')+' vs '+String(r.opponent||'?')+' · '+(Number.isFinite(Date.parse(r.game_start))?new Date(r.game_start).toLocaleString():'Date unavailable')+' · '+String(r.games_sampled??'?')+' past games'),btn=el('button','','Details'),details=el('div','detail');details.hidden=true;const wrapper=el('div');left.append(title,subtitle);btn.type='button';btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Toggle details for '+String(r.player||'player'));const lines=[['Team source', r.team_source==='espn_roster_snapshot'?'ESPN roster listing':'Latest historical box score'],['Roster listing',r.roster_listing==='listed'?'Listed by ESPN ID (not active verification)':r.roster_listing==='not_found_in_snapshot'?'Not found in snapshot':'Unavailable'],['Historical sample',String(r.sample_quality||'unknown').replaceAll('_',' ')],['Sample limitations',Array.isArray(r.sample_quality_reasons)?r.sample_quality_reasons.join(', ').replaceAll('_',' '):'Unknown'],['Readiness blockers',Array.isArray(r.readiness_blockers)?r.readiness_blockers.join(', ').replaceAll('_',' '):'Verification unavailable'],['Availability','Unverified · no prediction']];for(const [label,value] of lines)details.append(el('p','',label+': '+value));btn.addEventListener('click',()=>{details.hidden=!details.hidden;btn.setAttribute('aria-expanded',String(!details.hidden));btn.textContent=details.hidden?'Details':'Close';});item.append(left,btn);wrapper.append(item,details);root.append(wrapper);}}
+async function load(){
+const fetchSnapshot=async path=>{try{const res=await fetch(path,{cache:'no-store'});return res.ok?await res.json():null;}catch{return null;}};
+[matchupSnapshot,scheduleSnapshot]=await Promise.all([fetchSnapshot('./data/matchups.json'),fetchSnapshot('./data/games.json')]);
+const stamp=Date.parse(matchupSnapshot?.checked_at);
+$('checked').textContent=Number.isFinite(stamp)?'Matchups checked: '+new Date(stamp).toLocaleString():'Matchup checked time unavailable.';
+matchupStatus='ready';render();
+if ($('search-choice')) updateSearchChoices(rows, ["player","team","opponent"]);
+const market=$('market');for(const value of [...new Set(rows.map(r=>r.market).filter(Boolean))].sort()){const option=el('option','',value);option.value=value;market.append(option);}
+gameChoices=mountPlayerGameChoices(rows,scheduleSnapshot,true,selectedGames,()=>{page=0;render();});
+render();
+}
 for (const id of ['search', 'market', 'quality']) {
   $(id).addEventListener(id === 'search' ? 'input' : 'change', () => {
     page = 0;
@@ -58,4 +71,4 @@ $('status').tabIndex = -1;
 $('previous').addEventListener('click', () => changePage(-1));
 $('next').addEventListener('click', () => changePage(1));
 if ($('search-choice')) updateSearchChoices([], ["player","team","opponent"]);
-load();</script></body></html>
+setInterval(render,60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)render();});load();</script></body></html>

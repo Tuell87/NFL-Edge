@@ -43,6 +43,32 @@ select{min-height:44px} .card [hidden]{display:none}
   <h2 id="slip-heading">Compare prices &amp; payouts</h2>
   <p class="muted small">Choose a game or player and market. A published price is not a projection. Select a price to calculate a payout; if none is available, leave it blank unless you have a price to enter manually.</p>
   <p class="muted small">Browse published individual prices or enter odds manually. No combination probability or combined price is inferred from individual legs.</p>
+  <details class="card" id="parlay-planner">
+    <summary><strong>Plan a 2–6 leg parlay</strong></summary>
+    <p class="muted small">Compare individual snapshot prices across different games. This is a research shortlist, not a bet recommendation, predicted hit chance or combined sportsbook quote. Same-game combinations can be entered manually below; correlation cannot be inferred.</p>
+    <label for="planner-count">Number of legs</label>
+    <select id="planner-count"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select>
+    <label for="planner-goal">Objective</label>
+    <select id="planner-goal">
+      <option value="short">Shorter individual prices (market proxy only)</option>
+      <option value="long">Longer individual prices (higher individual payout)</option>
+      <option value="even">Near even-money individual prices (not a risk estimate)</option>
+      <option value="chance">Most likely to hit (not yet validated)</option>
+      <option value="payout">Best combined payout (combined quote required)</option>
+    </select>
+    <label for="planner-market">Market preference</label>
+    <select id="planner-market"><option value="">All covered markets</option><option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Game total</option><option value="player_anytime_td">Anytime touchdown</option><option value="player_rush_yds">Rushing yards</option><option value="player_reception_yds">Receiving yards</option><option value="player_receptions">Receptions</option></select>
+    <fieldset style="min-width:0"><legend>Choose upcoming games</legend><p class="small muted">Pick at least as many distinct games as legs. Unpriced games are selectable but cannot provide a published selection.</p>
+      <button type="button" id="planner-all">Select all upcoming games</button>
+      <button type="button" id="planner-clear">Clear</button>
+      <div id="planner-games" style="max-height:18rem;overflow:auto"></div>
+    </fieldset>
+    <p><button type="button" id="planner-build">Build price shortlist</button></p>
+    <p id="planner-result" class="small muted" role="status">Choose games, leg count and an objective.</p>
+    <ol id="planner-legs"></ol>
+    <button type="button" id="planner-use" hidden>Use these selections in empty calculator</button>
+    <p class="small muted">For a combined payout, obtain an exact quote for the complete ticket and enter it in the calculator. No wagers are placed here.</p>
+  </details>
   <p id="slip-game-scope" hidden><span id="slip-game-name"></span> <a id="slip-game-return" hidden>Return to this game</a> <button type="button" id="slip-clear-game">Show all games</button></p>
   <p><a href="./#odds">Anytime TD by Game</a> · <a href="./#rewards">Boost &amp; bonus calculator</a></p>
   <label for="slip-game-picker">Game</label>
@@ -1046,4 +1072,100 @@ playerFeed('rosters').then(data => {
  renderSlipPlayers();
  filterSlipProps();
 }).catch(() => {});
+</script>
+<script>
+'use strict';
+// Separate planner script preserves existing Workbench handlers. No joint probability or combined price calculation.
+const planner = (() => {
+ const get=id=>document.getElementById(id);
+ const gameKey=game=>JSON.stringify([game.id,Date.parse(game.start),GameIdentity.event(game)]);
+ const choices=new Set();
+ let candidate=null;
+ let lastGameSignature=null;
+ const gameList=()=>slipSchedule.filter(game=>GameIdentity.upcoming(game,Date.now()) && slipSchedule.filter(other=>other.id===game.id).length===1);
+ const clearResult=(message='Choose games, leg count and an objective.')=>{
+  candidate=null;get('planner-legs').replaceChildren();get('planner-result').textContent=message;get('planner-use').hidden=true;
+ };
+ const score=(odds,goal)=>{
+  const decimal=slipDecimal(odds);
+  return goal==='short'?decimal:goal==='long'?-decimal:Math.abs(decimal-2);
+ };
+ function shortlist(groups,count,goal){
+  if(!Number.isInteger(count)||count<2||count>6||!['short','long','even'].includes(goal))return null;
+  const ordered=(a,b)=>score(a.row.odds,goal)-score(b.row.odds,goal)||a.key.localeCompare(b.key);
+  const byGame=new Map();
+  for(const group of groups){
+   for(const item of group){
+    const id=item.game.id,current=byGame.get(id);
+    if(!current||ordered(item,current)<0)byGame.set(id,item);
+   }
+  }
+  const best=[...byGame.values()];
+  return best.length>=count?best.sort(ordered).slice(0,count):null;
+ }
+ function candidates(){
+  if(!slipScheduleReady)return [];
+  const market=get('planner-market').value,now=Date.now();
+  return gameList().filter(game=>choices.has(gameKey(game))).map(game=>{
+   const resolved=GameIdentity.resolve(game,slipSchedule,slipData,now);
+   const rows=resolved.rows.filter(row=>(!market||row.market===market)&&publishedProps.includes(row)&&publishedFresh(row,now)&&boundQuoteCurrent(row,game,now));
+   return rows.map(row=>({game,row,key:canonicalQuoteKey(row,game)+'|'+providerQuoteKey(row)+'|'+row.odds}));
+  });
+ }
+ function refresh(){
+  const games=gameList(), root=get('planner-games'), eligible=new Set(games.map(gameKey));
+  for(const key of choices)if(!eligible.has(key))choices.delete(key);
+  const signature=JSON.stringify(games.map(game=>[gameKey(game),choices.has(gameKey(game))]));
+  if(signature!==lastGameSignature){
+  root.replaceChildren();
+  for(const game of games){
+   const key=gameKey(game),line=document.createElement('label'),input=document.createElement('input');
+   input.type='checkbox';input.checked=choices.has(key);input.style.width='auto';input.style.marginRight='.6rem';
+   line.style.display='block';line.style.minHeight='44px';
+   input.addEventListener('change',()=>{if(input.checked)choices.add(key);else choices.delete(key);clearResult();});
+   line.append(input,document.createTextNode(GameIdentity.event(game)+' · '+new Date(game.start).toLocaleString()));root.append(line);
+  }
+  if(!games.length)root.textContent='No verified upcoming games are available yet.';
+  lastGameSignature=signature;
+  }
+  if(candidate&&!candidate.every(item=>boundQuoteCurrent(item.row,item.game,Date.now())&&publishedFresh(item.row)))clearResult('The game schedule or snapshot changed. Build again.');
+ }
+ function build(){
+  clearResult();
+  const goal=get('planner-goal').value,count=Number(get('planner-count').value);
+  if(goal==='chance'){clearResult('Most likely to hit is unavailable: no validated joint outcome model. Choose a price-only objective or enter selections manually.');return;}
+  if(goal==='payout'){clearResult('Best combined payout is unavailable without actual combined-ticket quotes for comparison. Choose a price-only objective or use the exact combined-price calculator.');return;}
+  const groups=candidates(),priced=groups.filter(group=>group.length).length;
+  candidate=shortlist(groups,count,goal);
+  if(!candidate){clearResult('No eligible '+count+'-leg result. '+priced+' selected upcoming games have eligible individual prices for this market. Choose more games or fewer legs. To explore multiple legs from one game, use the individual selection or manual controls below.');return;}
+  for(const {game,row} of candidate){
+   const item=document.createElement('li'),name=document.createElement('strong'),meta=document.createElement('div');
+   name.textContent=GameIdentity.event(game)+' · '+slipLabel(row)+' · '+slipAmerican(row.odds);
+   meta.className='muted small';meta.textContent='Individual conditional break-even '+(100/slipDecimal(row.odds)).toFixed(1)+'% (not predicted chance) · '+quoteSource(row);
+   item.append(name,meta);get('planner-legs').append(item);
+  }
+  get('planner-result').textContent='Price-only shortlist: '+count+' distinct games, '+priced+' eligible selected games. Ranked by individual listed prices only. No joint probability or combined price is available.';
+  get('planner-use').hidden=false;
+ }
+ function use(){
+  if(slip.length){get('planner-result').textContent='Your calculator already contains selections. Remove them manually before copying this shortlist; nothing was changed.';return;}
+  if(!candidate||!candidate.every(item=>choices.has(gameKey(item.game))&&boundQuoteCurrent(item.row,item.game,Date.now())&&publishedFresh(item.row))){clearResult('The selected prices are no longer eligible. Build again.');return;}
+  const legs=candidate.map(({game,row})=>({label:slipLabel(row),game:game.id+'|'+new Date(game.start).toISOString(),key:providerQuoteKey(row),
+   semanticKey:canonicalQuoteKey(row,game),exactKey:exactLegacyKey(row,row.event,Date.parse(row.commence_time)),price:row.odds,kind:'published',row,espnGame:game,
+   source:row.event+' · ESPN kickoff '+new Date(game.start).toISOString()+' · Provider kickoff '+new Date(row.commence_time).toISOString()+' · '+quoteSource(row)}));
+  for(const leg of legs)addSlipLeg(leg);
+  get('slip-mode').value='combined';get('slip-combined-price').value='';renderSlip();
+  get('planner-result').textContent='Selections copied to calculator. Enter the exact combined price yourself. No predicted chance or combined quote was inferred.';
+  get('planner-use').hidden=true;
+ }
+ get('planner-all').addEventListener('click',()=>{for(const game of gameList())choices.add(gameKey(game));refresh();clearResult();});
+ get('planner-clear').addEventListener('click',()=>{choices.clear();refresh();clearResult();});
+ for(const id of ['planner-count','planner-goal','planner-market'])get(id).addEventListener('change',()=>clearResult());
+ get('planner-build').addEventListener('click',build);get('planner-use').addEventListener('click',use);
+ get('parlay-planner').addEventListener('toggle',refresh);
+ new MutationObserver(()=>{if(get('parlay-planner').open)refresh();}).observe(get('slip-game-picker'),{childList:true});
+ window.addEventListener('focus',()=>{if(get('parlay-planner').open)refresh();});
+ setInterval(()=>{if(get('parlay-planner').open)refresh();},60000);
+ return {shortlist};
+})();
 </script></body></html>
