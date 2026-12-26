@@ -46,7 +46,7 @@ test('recent player statistics provides all four section links in order',()=>{
  assert.ok(nav);
  const links=[...nav[1].matchAll(/href="\.\/#([^"]+)"/g)].map(match=>match[1]);
  const tabs=[...home.matchAll(/data-tab="([^"]+)"/g)].map(match=>match[1]);
- assert.deepEqual(links,tabs);
+ assert.deepEqual(links,tabs.map(tab=>tab==='more'?'research':tab));
  assert.match(nav[1],/href="\.\/#players" aria-current="true"/);
 });
 test('no browser-side API key or external scripts added',()=>{
@@ -98,7 +98,7 @@ test('matchup pagination can reach records beyond the old 60-row cap', async () 
  assert.equal(elements.pagination.hidden, true);
 });
 
-test('More keeps direct links to all legacy sections',()=>{
+test('Research keeps direct links to all legacy sections',()=>{
  for(const id of ['research','project','rewards']){
   assert.ok(home.includes('href="#'+id+'"'));
   assert.ok(home.includes('id="panel-'+id+'"'));
@@ -108,14 +108,14 @@ test('More keeps direct links to all legacy sections',()=>{
 });
 
 test('all legacy primary mobile navigation bars use one ordered four-section route map',()=>{
- const pages=['compare','dashboard','evaluation','feed-integrity','history-quality','history','holdout','home-next','legacy-demo','market-audit','market','matchups','odds','opponent-evaluation','opponent-holdout','opponent-rolling','opponent-seasons','probabilities','roster-quality','game','workbench'];
+ const pages=['compare','dashboard','evaluation','feed-integrity','history-quality','history','holdout','home-next','legacy-demo','market-audit','market','matchups','odds','opponent-evaluation','opponent-holdout','opponent-rolling','opponent-seasons','probabilities','roster-quality','game','workbench','scorecard'];
  for(const name of pages){
   const html=fs.readFileSync(name+'.html','utf8');
   assert.match(html,/href="\.\/mobile-navigation\.css"/,name);
   const nav=html.match(/<nav class="mobile-sections compact-sections"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(nav,name);
   assert.deepEqual([...nav[1].matchAll(/href="\.\/#([^" ]+)"[^>]*>([^<]+)</g)].map(m=>[m[1],m[2]]),
-   [['games','Games'],['players','Players'],['odds','Workbench'],['more','More']],name);
+   [['games','Games'],['players','Players'],['odds','Workbench'],['research','Research']],name);
   assert.equal((nav[1].match(/aria-current="true"/g)||[]).length,1,name);
  }
 });
@@ -135,4 +135,49 @@ test('compact odds hub retains direct tools, original hashes and weekly-board pa
  }
  assert.ok(fs.existsSync('home-next.html'));
  assert.match(fs.readFileSync('workbench.html','utf8'),/href="\.\/#rewards">Boost &amp; bonus calculator/);
+});
+
+test('Research is the only final tab and exposes five initially collapsed, grouped categories',()=>{
+ const tab=home.match(/<button[^>]*id="tab-more"[^>]*>([^<]+)<\/button>/);
+ assert.equal(tab?.[1],'Research');
+ assert.equal((home.match(/role="tab" id=/g)||[]).length,4);
+ const panel=home.slice(home.indexOf('id="panel-research"'),home.indexOf('id="panel-project"'));
+ const groups={
+  accuracy:['scorecard','probabilities','evaluation','holdout'],
+  history:['players','history','compare'],
+  matchups:['matchups','opponent-evaluation','opponent-holdout','opponent-rolling','opponent-seasons'],
+  odds:['market','market-audit','odds'],
+  quality:['feed-integrity','roster-quality','history-quality'],
+ };
+ assert.equal((panel.match(/class="panel research-group"/g)||[]).length,5);
+ for(const [name,urls] of Object.entries(groups)){
+  const start=panel.indexOf('id="research-'+name+'"');
+  assert.ok(start>=0,name);
+  const group=panel.slice(start,panel.indexOf('</details>',start));
+  assert.ok(group.startsWith('id="research-'+name+'">'),name);
+  for(const url of urls) assert.ok(group.includes('href="./'+url+'.html"'),url);
+ }
+});
+test('old more and research hashes resolve to the same default research panel; support routes remain isolated',()=>{
+ const vm=require('node:vm');
+ const select=home.match(/function selectTab\(name,updateHash=true\)\{[\s\S]*?\n\}/)[0];
+ const elems=new Map(), links=new Map();
+ function element(){return {attrs:{},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];}};}
+ const get=id=>elems.get(id)||elems.set(id,element()).get(id);
+ const location={hash:''}; const history={replaceState(_,unused,hash){location.hash=hash;}};
+ const ctx={TAB_IDS:['games','players','odds','more'],MORE_IDS:['research','project','rewards'],$:get,location,history,document:{querySelector(s){return links.get(s)||links.set(s,element()).get(s);}}};
+ vm.createContext(ctx);vm.runInContext(select,ctx);
+ for(const name of ['more','research','project','rewards','games','players','odds','','bogus']){
+  location.hash='#'+name;
+  vm.runInContext('selectTab('+JSON.stringify(name)+',false)',ctx);
+  const sub=name==='more'?'research':['research','project','rewards'].includes(name)?name:null;
+  const primary=sub?'more':['players','odds'].includes(name)?name:'games';
+  for(const id of ctx.TAB_IDS){
+   assert.equal(get('panel-'+id).hidden,id!==primary,name+' '+id);
+   assert.equal(get('tab-'+id).attrs['aria-selected'],String(id===primary),name+' '+id);
+  }
+  for(const id of ctx.MORE_IDS)assert.equal(get('panel-'+id).hidden,id!==sub,name+' '+id);
+  assert.equal(location.hash,'#'+name,'direct legacy address preserved');
+ }
+ vm.runInContext('selectTab("more")',ctx);assert.equal(location.hash,'#research');
 });
