@@ -1,5 +1,5 @@
 const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs');
-const {normalize,load,render,finalScoreText}=require('../live-game.js');
+const {normalize,load,render,finalScoreText,finalSummaryState}=require('../live-game.js');
 const game={id:'1234',state:'in',home:{name:'Home',abbreviation:'H'},away:{name:'Away',abbreviation:'A'}};
 const team=(side,abbr)=>({homeAway:side,team:{abbreviation:abbr},score:'7'});
 const athlete=(id,name,stats)=>({athlete:{id,displayName:name},stats});
@@ -104,7 +104,7 @@ test('pregame detail installs timer before kickoff, transitions without reload, 
  const scheduled={...game,state:'pre',start};
  const context={document:{hidden:false,addEventListener(name,fn){assert.equal(name,'visibilitychange');resume=fn}},setInterval(fn,ms){assert.equal(ms,60000);ticks=fn},
   Date:class extends Date{static now(){return now}}, $,
-  LiveGame:{async load(){calls++;return normalize(game,fixture())},render(){}},showScore(){},showBoxScore(){},element(){},scheduled};
+  LiveGame:{async load(){calls++;return normalize(game,fixture())},render(){},finalSummaryState},showScore(){},showBoxScore(){},element(){},scheduled};
  vm.createContext(context);vm.runInContext(source+'\nstartLiveDetailPolling(scheduled)',context);
  assert.equal(calls,0);assert.equal($('pregame').hidden,false);
  now+=60000; ticks(); await new Promise(resolve=>setImmediate(resolve));
@@ -129,7 +129,7 @@ test('partial completed score updates the headline, retries, rejects regression,
  let calls=0,boxes=0,score;
  const elems=new Map(), $=id=>{if(!elems.has(id))elems.set(id,{hidden:false});return elems.get(id)};
  const context={document:{hidden:false},Date,$,game,
-  LiveGame:{async load(){return samples[calls++]},render(){}},
+  LiveGame:{async load(){return samples[calls++]},render(){},finalSummaryState},
   showScore(g,final){score=[g.away.score,g.home.score,final]},showBoxScore(){boxes++},element(){}};
  vm.createContext(context);vm.runInContext(source,context);
  const refresh=()=>vm.runInContext('refreshLiveDetail(game)',context);
@@ -158,4 +158,102 @@ test('weekly board retries partial final score until complete even with a publis
  scheduled.home={...scheduled.home,score:'17'};scheduled.away={...scheduled.away,score:'21'};
  await refresh();assert.equal(calls,3);
  scheduled.home.score='19';await refresh();assert.equal(calls,3);
+});
+
+test('passing completion/attempt compound and separate counts remain distinct and contradictions stay unknown',()=>{
+ const data=fixture(),pass=data.boxscore.players[0].statistics.find(g=>g.name==='passing');
+ pass.keys=['completions/passingAttempts','passingYards','passingTouchdowns'];
+ pass.athletes[0].stats=['7/12','88','1'];
+ let p=normalize(game,data).players.find(p=>p.id==='3');
+ assert.equal(p.passCompletions,7);assert.equal(p.passAttempts,12);assert.equal(p.passTD,1);
+ pass.keys=['completions','passingAttempts','passingYards','passingTouchdowns'];pass.athletes[0].stats=['0','3','0','0'];
+ p=normalize(game,data).players.find(p=>p.id==='3');assert.equal(p.passCompletions,0);assert.equal(p.passAttempts,3);
+ pass.keys=['completions','completions/passingAttempts','passingYards'];pass.athletes[0].stats=['8','7/12','88'];
+ p=normalize(game,data).players.find(p=>p.id==='3');assert.equal(p.passCompletions,undefined);assert.equal(p.passAttempts,undefined);assert.equal(p.passYards,88);
+ pass.keys=['completions/passingAttempts','passingYards'];pass.athletes[0].stats=['12/7','88'];
+ p=normalize(game,data).players.find(p=>p.id==='3');assert.equal(p.passAttempts,undefined);
+});
+
+test('game detail current stats are open, filter by category/name, retain controls through refresh and show unspecified counts as unknown',()=>{
+ const make=(tag,cls='',text='')=>({tag,cls,text,c:[],attrs:{},handlers:{},value:'',append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,v){this.handlers[k]=v},querySelector(q){return this.c.find(d=>d.tag==='details'&&d.attrs['data-live-game']);}});
+ const root=make('div'),data=normalize(game,fixture()),flatten=node=>[node.text,...node.c.flatMap(flatten)].join(' ');
+ const find=(node,cls)=>node.cls===cls?node:node.c.map(c=>find(c,cls)).find(Boolean);
+ render(root,{data,stale:false},game,make,x=>x);
+ assert.equal(root.querySelector().open,true);
+ let list=find(root,'live-player-list');assert.match(flatten(list),/Other \(A\).*— receptions/);
+ assert.match(flatten(list),/QB \(H\).*— completions.*88 pass yds/);
+ const search=find(root,'live-player-search'),category=find(root,'live-player-category');
+ search.value='RUNNER';search.handlers.input();assert.match(flatten(list),/Runner/);assert.doesNotMatch(flatten(list),/Receiver|Other|QB/);
+ category.value='passing';category.handlers.change();assert.match(flatten(list),/No matching reported players/);
+ render(root,{data,stale:false},game,make,x=>x);
+ assert.equal(find(root,'live-player-search').value,'RUNNER');
+ assert.equal(find(root,'live-player-category').value,'passing');
+ const search2=find(root,'live-player-search');search2.value='';search2.handlers.input();
+ assert.match(flatten(find(root,'live-player-list')),/QB/);
+ const final={...data,state:'post',homeScore:21,awayScore:17};
+ render(root,{data:final,stale:false},game,make,x=>x);
+ assert.match(flatten(find(root,'live-player-list')),/QB/);
+ assert.doesNotMatch(flatten(root),/In-game usage leaders/);
+});
+
+test('completed score disagreement keeps game polling and watchlines pending until the next agreeing summary',async()=>{
+ const vm=require('node:vm'),page=fs.readFileSync('game.html','utf8'), tracker=require('../live-prop-tracker.js');
+ const source=page.slice(page.indexOf('let liveDetailRecord'),page.indexOf('async function loadMatchup()'));
+ const known={...game,state:'post',score_source:'espn',away:{...game.away,score:'10'},home:{...game.home,score:'14'}};
+ const base=normalize(game,fixture()),samples=[
+   {...base,state:'post',status:'Final',awayScore:10,homeScore:17},
+   {...base,state:'post',status:'Final',awayScore:10,homeScore:14}
+ ];
+ const watch={id:'1',name:'Runner',team:'H',market:'rushYards',side:'at-least',line:20};
+ let calls=0,boxes=0,score;
+ const elems=new Map(),$=id=>{if(!elems.has(id))elems.set(id,{hidden:false});return elems.get(id)};
+ const context={document:{hidden:false},Date,$,known,
+  LiveGame:{async load(){return samples[calls++]},render(){},finalScoreText,finalSummaryState},
+  showScore(g,final){score=[g.away.score,g.home.score,final]},showBoxScore(){boxes++},element(){}};
+ vm.createContext(context);vm.runInContext(source,context);
+ const refresh=()=>vm.runInContext('refreshLiveDetail(known)',context);
+ await refresh();assert.deepEqual(score,[10,17,false]);assert.equal(boxes,0);
+ assert.equal($('score-heading').textContent,'Final score discrepancy');
+ assert.match($('game-status').textContent,/ESPN scoreboard: 10–14.*ESPN summary: 10–17.*checking again/);
+ assert.equal(tracker.reported({data:samples[0],stale:false},watch,known).kind,'pending-final');
+ await refresh();assert.deepEqual(score,[10,14,true]);assert.equal(boxes,1);
+ assert.match($('game-status').textContent,/summary and scoreboard agree/);
+ assert.equal(tracker.reported({data:samples[1],stale:false},watch,known).kind,'final');
+ await refresh();assert.equal(calls,2);assert.equal(boxes,1);
+ // A previous live scoreboard is not a conflicting final source; report one final summary without corroboration.
+ const earlier={...known,state:'in'};
+ assert.equal(finalSummaryState(earlier,samples[0]),'reported');
+ assert.equal(finalSummaryState(known,samples[0]),'conflict');
+ assert.equal(finalSummaryState(known,samples[1]),'agree');
+ assert.equal(finalSummaryState(known,{...samples[1],homeScore:null}),'incomplete');
+});
+
+test('inconsistent count pairs fail closed without erasing unrelated yards, valid zeroes or unknowns',()=>{
+ const data=fixture(), groups=data.boxscore.players[0].statistics;
+ groups.find(g=>g.name==='rushing').athletes[0].stats=['1','-2','3'];
+ groups.find(g=>g.name==='receiving').athletes[0].stats=['2','5','-3','1'];
+ groups.find(g=>g.name==='receiving').athletes[1].stats=['0','0','0','0'];
+ const pass=groups.find(g=>g.name==='passing');
+ pass.keys=['completions/passingAttempts','passingYards','passingTouchdowns'];
+ pass.athletes[0].stats=['1/3','20','4'];
+ const players=normalize(game,data).players,p=players.find(p=>p.id==='1'),q=players.find(p=>p.id==='3'),r=players.find(p=>p.id==='2');
+ assert.equal(p.carries,undefined);assert.equal(p.rushTD,undefined);assert.equal(p.rushYards,-2);
+ assert.equal(p.targets,undefined);assert.equal(p.receptions,undefined);assert.equal(p.recYards,-3);
+ assert.equal(q.passCompletions,undefined);assert.equal(q.passAttempts,undefined);assert.equal(q.passTD,undefined);assert.equal(q.passYards,20);
+ assert.equal(r.targets,0);assert.equal(r.receptions,0);assert.equal(r.recTD,0);assert.equal(r.rushYards,undefined);
+ const watch={id:'1',name:'Runner',team:'H',market:'receptions',side:'at-least',line:5};
+ assert.equal(require('../live-prop-tracker.js').reported({data:{...normalize(game,data),players},stale:false},watch,game).kind,'unavailable');
+});
+
+test('game detail final-stat heading labels conflicting or unconfirmed score reports honestly',()=>{
+ const make=(tag,cls,text='')=>({tag,cls,text,c:[],attrs:{},append(...children){this.c.push(...children)},replaceChildren(...children){this.c=children},setAttribute(k,v){this.attrs[k]=v},querySelector(){return this.c.find(d=>d.tag==='details'&&d.attrs['data-live-game']);}});
+ const root=make('div'),flatten=node=>[node.text,...node.c.flatMap(flatten)].join(' ');
+ const observed={...normalize(game,fixture()),state:'post',status:'Final',awayScore:10,homeScore:17};
+ const known={...game,state:'post',away:{...game.away,score:'10'},home:{...game.home,score:'14'}};
+ render(root,{data:observed,stale:false},known,make,x=>x);
+ assert.match(flatten(root),/ESPN reports final; scores disagree/);
+ assert.match(flatten(root),/Reported player stats \(final scores disagree\)/);
+ assert.doesNotMatch(flatten(root),/Final player stats \(reported\)/);
+ render(root,{data:observed,stale:false},game,make,x=>x);
+ assert.match(flatten(root),/Final ESPN summary \(scoreboard final not confirmed\)/);
 });
