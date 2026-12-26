@@ -1,0 +1,93 @@
+name: Apple iPhone Simulator visual smoke (one-shot)
+on:
+  push:
+    branches:
+      - qa/apple-simulator-smoke-20261226
+permissions: {}
+jobs:
+  visual-smoke:
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      EXPECTED_RELEASE: d7ee9f1852f00e37d716b11ae355f9295804dbb6
+    steps:
+      - name: Check public release and simulator inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Runner image: %s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+          xcodebuild -version
+          python3 - <<'PY'
+          import json, os, urllib.request
+          url = 'https://tuell87.github.io/NFL-Edge/data/research_status.json'
+          with urllib.request.urlopen(url, timeout=25) as r:
+              data = json.load(r)
+          print('Observed release:', data.get('release_sha'))
+          assert data.get('release_sha') == os.environ['EXPECTED_RELEASE'], 'unexpected live release; do not claim this commit tested'
+          PY
+          xcrun simctl list devices available -j > /tmp/nfl-ios-inventory.json
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, re, sys
+          d = json.load(open('/tmp/nfl-ios-inventory.json'))['devices']
+          candidates = []
+          for runtime, devices in d.items():
+              m = re.search(r'iOS-(\d+(?:-\d+)*)$', runtime)
+              if not m: continue
+              version = tuple(map(int, m.group(1).split('-')))
+              for dev in devices:
+                  name = dev.get('name','')
+                  if dev.get('isAvailable') and name.startswith('iPhone'):
+                      rank = {'iPhone 16':3,'iPhone 17':2,'iPhone 15':1}.get(name,0)
+                      candidates.append((version,rank,name,dev['udid'],runtime))
+          if not candidates: sys.exit('No available iPhone Simulator')
+          version,rank,name,udid,runtime=max(candidates)
+          print('SIMUDID='+udid)
+          print('SIMNAME='+name)
+          print('SIMRUNTIME='+runtime)
+          PY
+      - name: Boot and open public Players in Apple Safari
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'xcrun simctl shutdown "$SIMUDID" || true' EXIT
+          echo "Simulator: $SIMNAME [$SIMRUNTIME]"
+          xcrun simctl boot "$SIMUDID"
+          xcrun simctl bootstatus "$SIMUDID" -b
+          xcrun simctl openurl "$SIMUDID" https://tuell87.github.io/NFL-Edge/players.html
+          cat > /tmp/nfl-safari-ocr.swift <<'SWIFT'
+          import Foundation
+          import Vision
+          import ImageIO
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          let source = CGImageSourceCreateWithURL(url as CFURL, nil)!
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+          let request = VNRecognizeTextRequest()
+          request.recognitionLevel = .accurate
+          request.recognitionLanguages = ["en-US"]
+          try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+          let strings = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+          let actual = strings.joined(separator: " ").lowercased()
+          let expected = ["player workspace", "recent statistics", "upcoming matchups", "selected games", "player or team"]
+          print("Screenshot pixels: \(image.width)x\(image.height)")
+          print("Recognized on-screen anchors:", expected.filter { actual.contains($0) })
+          print("On-screen OCR text:", strings.joined(separator: " | "))
+          if !expected.allSatisfy({ actual.contains($0) }) { exit(2) }
+          SWIFT
+          # Bounded retry for loading or a slow simulator, not a repeated run.
+          passed=0
+          for attempt in 1 2 3; do
+            sleep 12
+            xcrun simctl io "$SIMUDID" screenshot /tmp/nfl-safari-screen.png
+            if swift /tmp/nfl-safari-ocr.swift /tmp/nfl-safari-screen.png; then
+              passed=1
+              break
+            fi
+          done
+          test "$passed" = 1
+          python3 - <<'PY'
+          import json, os, urllib.request
+          with urllib.request.urlopen('https://tuell87.github.io/NFL-Edge/data/research_status.json', timeout=25) as r:
+              data=json.load(r)
+          assert data.get('release_sha') == os.environ['EXPECTED_RELEASE'], 'live release changed during test'
+          print('Apple Simulator visual anchors verified; live release unchanged.')
+          PY
