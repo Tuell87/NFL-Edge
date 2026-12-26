@@ -12,7 +12,7 @@
 .reward-row{border-top:1px solid #354b61;padding:8px 0}
 .reward-row summary{cursor:pointer;padding:6px 0}
 #reward-more{margin-top:8px}
-html:not(.weekly-td-page) #weekly-td-status, html:not(.weekly-td-page) #weekly-td-games{display:none}
+html:not(.weekly-td-page) #weekly-td-refresh, html:not(.weekly-td-page) #weekly-td-status, html:not(.weekly-td-page) #weekly-td-games{display:none}
 html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :not(#weekly-td){display:none}
 .more-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}.more-links a[aria-current]{font-weight:800}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
@@ -46,6 +46,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 <p id="weekly-td-back" hidden><a href="./#odds">← Odds &amp; Tools</a></p>
 <h2>This Week’s Anytime TD Scorers</h2>
 <p id="weekly-td-open"><a href="./?view=weekly-td">Open full weekly board</a></p>
+<p id="weekly-td-refresh" hidden><button id="refresh-weekly" type="button">Refresh live games</button></p>
 <p class="compact-note" id="weekly-td-status" role="status">Loading the NFL schedule…</p>
 <div id="weekly-td-games"></div>
 </section>
@@ -96,7 +97,7 @@ html.weekly-td-page main > :not(#panel-odds),html.weekly-td-page #panel-odds > :
 </section>
 </section>
 </section>
-</main><script src="./live-scoreboard.js"></script><script>
+</main><script src="./live-scoreboard.js"></script><script src="./live-game.js"></script><script>
 'use strict';
 const $=id=>document.getElementById(id);
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;}
@@ -234,6 +235,7 @@ async function loadGames() {
   refresh.disabled = false;
   tdScheduleReady = true;
   renderAnytimeTd();
+  if (weeklyTdPage) void refreshWeeklyStats();
  }
 }
 async function loadOdds(){try{const res=await fetch('./data/odds.json',{cache:'no-store'});if(!res.ok)throw Error('unavailable');const data=await res.json();tdSnapshot=data;renderAnytimeTd();setRewardOdds(data);const count=Array.isArray(data.markets)?data.markets.length:0;$('odds-summary').textContent=data.status==='ok'?count+' published selections · checked '+fmtDate(data.updated_at):'Odds feed '+(data.status==='not_configured'?'not configured':'temporarily unavailable');}catch(e){$('odds-summary').textContent='Odds feed unavailable';tdSnapshot={status:'fetch_failed'};renderAnytimeTd();setRewardOdds({});}}
@@ -448,7 +450,7 @@ let tdSelected = new URLSearchParams(location.search).get('tdGame') || '';
 function weeklyTdGames(schedule, pricedGames) {
  const prices = new Map(pricedGames.map(game => [game.key, game]));
  return schedule.filter(game => game.schedule_week === 'current')
-  .sort((a,b) => Date.parse(a.start) - Date.parse(b.start))
+  .sort((a,b) => Number(b.state === 'in') - Number(a.state === 'in') || Date.parse(a.start) - Date.parse(b.start))
   .map(game => ({game, leaders: prices.get(String(game.id))?.leaders ?? [],
    temperature: prices.get(String(game.id))?.temperature,
    hasQuotes: Boolean(prices.get(String(game.id))?.quote)}));
@@ -466,23 +468,72 @@ function tdRankingItem(row) {
 }
 
 let weeklyTdResults = null;
+const weeklyLive = new Map();
+let weeklyStatsBusy = false;
+async function refreshWeeklyStats() {
+ if (!weeklyTdPage || document.hidden || weeklyStatsBusy) return;
+ weeklyStatsBusy = true;
+ try {
+  const games = currentGames.filter(g => {
+   if (g.schedule_week !== 'current') return false;
+   const cached=weeklyLive.get(g.id)?.data;
+   const partialFinal=cached?.state==='post' && (cached.homeScore===null || cached.awayScore===null);
+   if (g.state==='in') return cached?.state!=='post' || partialFinal;
+   if (g.state!=='post') return false;
+   const scheduleScoreComplete=[g.home.score,g.away.score].every(score=>/^\d+$/.test(String(score ?? '')));
+   const summaryScoreComplete=cached?.state==='post' && !partialFinal;
+   const discrepancy=scheduleScoreComplete && summaryScoreComplete
+    && (Number(g.home.score)!==cached.homeScore || Number(g.away.score)!==cached.awayScore);
+   return partialFinal || discrepancy || (!scheduleScoreComplete && !summaryScoreComplete)
+    || ((cached?.state!=='post' || cached?.scorers===null) && !Array.isArray(weeklyTdResults?.[g.id]?.touchdown_scorers));
+  });
+  for (let i=0;i<games.length;i+=4) {
+   await Promise.all(games.slice(i,i+4).map(async game => {
+    const previous = weeklyLive.get(game.id);
+    try {
+     const data = await LiveGame.load(game);
+     if (previous?.data?.state === 'post' && data.state !== 'post') throw Error('Game status regressed');
+     weeklyLive.set(game.id,{data,stale:false});
+    } catch {
+     weeklyLive.set(game.id,{data:previous?.data ?? null,stale:true});
+    }
+   }));
+  }
+ } finally {
+  weeklyStatsBusy = false;
+  renderAnytimeTd();
+ }
+}
 function renderWeeklyTd(pricedGames) {
  const matchups = weeklyTdGames(currentGames, pricedGames);
  const root = $('weekly-td-games');
  const count = matchups.filter(entry => entry.leaders.length).length;
  $('weekly-td-status').textContent = !tdScheduleReady ? 'Loading the NFL schedule…'
   : !matchups.length ? 'This week’s schedule is unavailable.'
-  : !tdSnapshot ? 'Checking FanDuel prices…'
-  : count + ' of ' + matchups.length + ' games have ranked scorers. Estimates include available ESPN context. Market-only entries show the sportsbook baseline.';
+  : count + ' upcoming games have pregame rankings. Live games appear first with observed usage and scoring, updated every minute while this page is open.';
+ const expanded = new Set(Array.from(root.querySelectorAll?.('details[data-live-game][open]') ?? [], d=>d.getAttribute('data-live-game')));
  root.replaceChildren();
  for (const {game, leaders, temperature, hasQuotes} of matchups) {
   const item = node('article', 'game');
   item.append(node('h3', 'section-heading', game.away.name + ' @ ' + game.home.name),
    node('p', 'small muted', fmtDate(game.start)));
-  if (gameGroup(game) === 'final') {
-   const score = [game.away.score, game.home.score];
-   if (score.every(value => value !== null && value !== undefined)) {
-    item.append(node('p', 'small muted', 'Final · ' + score.join('–')));
+  const live = weeklyLive.get(game.id);
+  if (gameGroup(game) === 'live') {
+   if (!live?.data) item.append(node('p','small muted','In progress · '+[game.away.score ?? '—',game.home.score ?? '—'].join('–')+' · '+LiveScoreboard.label(game,fmtDate)));
+   const detail = node('section','live-game-detail');
+   LiveGame.render(detail,live,game,node,fmtDate,expanded.has(String(game.id)));
+   item.append(detail);
+   const link = node('a','game-action small','Open live game details ›');
+   link.href = './game.html?id=' + encodeURIComponent(game.id) + '&from=weekly-td';
+   item.append(link);
+  } else if (gameGroup(game) === 'final') {
+   item.append(node('p','small muted',LiveGame.finalScoreText(game,live,LiveScoreboard.label(game,fmtDate))));
+   if (live?.data?.state === 'post' && (Array.isArray(live.data.scorers) || !Array.isArray(weeklyTdResults?.[game.id]?.touchdown_scorers))) {
+    const detail = node('section','live-game-detail');
+    LiveGame.render(detail,live,game,node,fmtDate,expanded.has(String(game.id)),true);
+    item.append(detail);
+    root.append(item);
+    continue;
    }
    const scorers = weeklyTdResults?.[game.id]?.touchdown_scorers;
    if (Array.isArray(scorers) && scorers.length) {
@@ -505,7 +556,7 @@ function renderWeeklyTd(pricedGames) {
    item.append(rankings);
   } else {
    const started = gameGroup(game) !== 'scheduled' || Date.parse(game.start) <= Date.now();
-   item.append(node('p', 'small muted', started ? 'In progress · results appear after the game is final.'
+   item.append(node('p', 'small muted', started ? 'Kickoff passed; live game status not yet confirmed.'
     : hasQuotes ? 'No eligible scorers after applying ESPN injury context.' : 'No published Anytime TD prices yet.'));
   }
   root.append(item);
@@ -579,7 +630,11 @@ reward('more').addEventListener('click', () => {rewardShown += 8; renderRewards(
 renderRewards();
 
 $('refresh').addEventListener('click',loadGames);loadGames();
-function refreshVisibleGames(){if(!document.hidden&&!$('panel-games').hidden)void loadGames();}
+if (weeklyTdPage) {
+ $('weekly-td-refresh').hidden = false;
+ $('refresh-weekly').addEventListener('click', () => void loadGames());
+}
+function refreshVisibleGames(){if(!document.hidden&&(weeklyTdPage||!$('panel-games').hidden))void loadGames();}
 setInterval(refreshVisibleGames,60000);
 document.addEventListener('visibilitychange',refreshVisibleGames);loadOdds();if (!weeklyTdPage) loadResearch();
 fetch('./data/td_context.json', {cache:'no-store'})
@@ -590,5 +645,5 @@ if (weeklyTdPage) fetch('./data/game_box_scores.json', {cache:'no-store'})
  .then(response => response.ok ? response.json() : {})
  .then(data => { weeklyTdResults = data.games || {}; })
  .catch(() => { weeklyTdResults = {}; })
- .finally(renderAnytimeTd);
+ .finally(() => {renderAnytimeTd();void refreshWeeklyStats();});
 </script></body></html>

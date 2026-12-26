@@ -76,7 +76,7 @@ test('home refresh updates displayed card and preserves final filter on outage',
  const $=id=>{if(!elements.has(id))elements.set(id,node('div'));return elements.get(id)};
  const context={$,node,document:{querySelectorAll:()=>[]},fmtDate:x=>x, LiveScoreboard:require('../live-scoreboard.js'),
   fetch:fetcher({events:[entry()]}),restoreGameReturn(){},renderAnytimeTd(){},gameFilter:'final',
-  currentGames:[],tdScheduleReady:false,Date,encodeURIComponent};
+  currentGames:[],tdScheduleReady:false,weeklyTdPage:false,Date,encodeURIComponent};
  vm.createContext(context);vm.runInContext(code,context);
  await vm.runInContext('loadGames()',context);
  const content=e=>[e.textContent,...e.children.flatMap(content)];
