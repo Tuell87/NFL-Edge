@@ -457,15 +457,32 @@ def planner_handoff_flow(browser):
         page.locator("#planner-count").select_option("2")
         page.locator("#planner-build").click()
         expect(page.locator("#planner-result")).to_contain_text("1 selected upcoming games")
+        expect(page.locator("#planner-back")).to_have_text("Back to original matchups")
+        expect(page.locator("#planner-book option[value='']")).to_have_text("Any sportsbook (may mix)")
+        page.locator("#planner-games input:checked").last.uncheck()
+        expect(page.locator("#planner-games input:checked")).to_have_count(1)
         page.locator("#planner-back").click()
         expect(page.locator("#selected-game-options input:checked")).to_have_count(2)
         page.locator("#planner-handoff").click()
         expect(page.locator("#planner-handoff-status")).to_contain_text("2 of 2")
+        page.locator("#planner-market").select_option("player_anytime_td")
+        expect(page.locator("#planner-book option[value='']")).to_have_text("FanDuel only in this selection")
+        page.locator("#planner-book").select_option("fanduel")
+        page.locator("#planner-market").select_option("player_receptions")
+        expect(page.locator("#planner-book option[value='']")).to_have_text("No eligible prices for selected games and market")
+        expect(page.locator("#planner-book")).to_have_value("fanduel")
+        expect(page.locator("#planner-book option[value='fanduel']")).to_have_text("FanDuel · no eligible quotes")
+        page.locator("#planner-clear").click()
+        expect(page.locator("#planner-games input:checked")).to_have_count(0)
+        page.locator("#planner-back").click()
+        expect(page.locator("#selected-game-options input:checked")).to_have_count(2)
+        page.locator("#planner-handoff").click()
         page.locator("#planner-all").click()
         page.locator("#planner-count").select_option("2")
         page.locator("#planner-goal").select_option("long")
         page.locator("#planner-build").click()
         expect(page.locator("#planner-result")).to_contain_text("Mixed sportsbooks (includes unknown)")
+        expect(page.locator("#planner-book option[value='']")).to_have_text("Any sportsbook (includes unknown)")
         page.locator("#planner-book").select_option("draftkings")
         page.locator("#planner-build").click()
         expect(page.locator("#planner-result")).to_contain_text("Single sportsbook: DraftKings")
@@ -498,6 +515,40 @@ def planner_handoff_flow(browser):
     finally: page.close()
 
 
+def ask_edge_flow(browser):
+    data = {**FIXTURE, "markets": [
+        *FIXTURE["markets"],
+        quote("player_anytime_td", "Yes", None, -175, player="Second Runner"),
+        quote("player_anytime_td", "Yes", None, -190, player="Another Runner",
+              event="Else Team @ Another Team", start=7200),
+        quote("player_anytime_td", "Yes", None, -300, player="Excluded Other Book") | {"bookmaker": "draftkings"},
+    ]}
+    page, errors, unexpected = open_workbench(browser, data, "#ask-edge")
+    # At the anchor it is still yesterday in Eastern Time. Move to just after midnight.
+    page.evaluate(f"Date.now = () => {millis(660)}")
+    page.locator("#ask-example").click()
+    expect(page.locator("#ask-td-list li")).to_have_count(3)
+    expect(page.locator("#ask-td-list li").first).to_contain_text("Another Runner")
+    expect(page.locator("#ask-combinations")).to_contain_text("Top 3: Another Runner, Second Runner, A Runner")
+    expect(page.locator("#ask-combinations")).to_contain_text("Top 6: Only 3 eligible scorers")
+    expect(page.locator("#ask-status")).to_contain_text("2 of 3 verified upcoming games")
+    expect(page.locator("#slip-legs li")).to_have_count(0)
+    no_overflow(page)
+    page.locator("#ask-question").fill("Today's top 3 TDs for Dolphins")
+    page.get_by_role("button", name="Ask", exact=True).click()
+    expect(page.locator("#ask-td-list")).to_be_hidden()
+    expect(page.locator("#ask-status")).to_contain_text("Other markets, teams, dates")
+    page.locator("#ask-example").click()
+    expect(page.locator("#ask-td-list li")).to_have_count(3)
+    page.evaluate(f"Date.now = () => {millis(8000)}")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#ask-td-list")).to_be_hidden()
+    expect(page.locator("#ask-status")).to_contain_text("No eligible results")
+    assert not errors, errors
+    assert not unexpected, unexpected
+    page.close()
+
+
 def main():
     with sync_playwright() as playwright:
         executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
@@ -511,6 +562,7 @@ def main():
             game_workbench_roundtrip(browser)
             planner_flow(browser)
             planner_handoff_flow(browser)
+            ask_edge_flow(browser)
             navigation_flow(browser)
             print("PASS 390×844 partial feed: game markets usable, missing player prop manual-only, no overflow or errors")
         finally:

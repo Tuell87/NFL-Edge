@@ -57,3 +57,30 @@ test('conflicting sportsbook identities excluded even in any-book mode',()=>{
  assert.equal(filterBook([[conflict],[alias]],'')[0].length,0);
  assert.equal(filterBook([[conflict],[alias]],'draftkings')[0].length,0);
 });
+
+test('sportsbook picker reflects only eligible snapshot coverage and preserves unavailable named selection',()=>{
+ const refresh=source.slice(source.indexOf(' function refreshBooks(){'),source.indexOf(' function refresh(){',source.indexOf(' function refreshBooks(){')));
+ let items=[];
+ class Option{constructor(text,value){this.textContent=text;this.value=value;}}
+ const picker={value:'',options:[],get selectedOptions(){return this.options.filter(x=>x.value===this.value)},replaceChildren(...children){this.options=children;this.value=children[0].value},add(option){this.options.push(option)}};
+ const refreshBooks=vm.runInNewContext(fragment+refresh+';refreshBooks',{Option,get:()=>picker,candidates:()=>[items]});
+ const set=(...books)=>{items=books.map(bookmaker=>({row:{bookmaker}}));refreshBooks();return picker.options[0].textContent};
+ assert.equal(set(),'No eligible prices for selected games and market');
+ assert.equal(set('FanDuel'),'FanDuel only in this selection');
+ picker.value='fanduel';
+ assert.equal(set('DraftKings'),'DraftKings only in this selection');
+ assert.equal(picker.value,'fanduel');
+ assert.equal(picker.selectedOptions[0].textContent,'FanDuel · no eligible quotes');
+ assert.equal(set('FanDuel','DraftKings'),'Any sportsbook (may mix)');
+ assert.equal(picker.selectedOptions[0].textContent,'FanDuel');
+ assert.equal(set('FanDuel',undefined),'Any sportsbook (includes unknown)');
+ assert.equal(set(undefined),'Unknown sportsbook only');
+ assert.equal(picker.value,'fanduel');
+ assert.equal(set(),'No eligible prices for selected games and market');
+ assert.equal(picker.selectedOptions[0].textContent,'FanDuel · no eligible quotes');
+});
+
+test('planner return link explicitly describes original matchup scope',()=>{
+ assert.match(source,/id="planner-back" hidden>Back to original matchups<\/a>/);
+ assert.match(source,/back\.href=.*encodeURIComponent\(rawHandoff\)/);
+});
