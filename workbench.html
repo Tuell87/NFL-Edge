@@ -30,6 +30,9 @@ select{min-height:44px} .card [hidden]{display:none}
 #price-check .grid>div{min-width:0}
 #price-check .quote-result .stat{font-size:24px}
 #price-check-result{overflow-wrap:anywhere}
+#ask-question{width:100%;box-sizing:border-box;background:#0d1b2c;color:white;border:1px solid #52667d;border-radius:9px;padding:12px;font:inherit;min-height:83px;resize:vertical}
+#ask-td-list{padding-left:1.4rem}#ask-td-list li{padding:9px 0;border-bottom:1px solid #34485e;overflow-wrap:anywhere}
+.ask-bar{height:6px;background:#34485e;border-radius:6px;margin:6px 0;overflow:hidden}.ask-bar span{display:block;height:100%;background:#56e5b4}
 </style><link rel="stylesheet" href="./mobile-navigation.css">
 </head><body>
 <nav class="mobile-sections compact-sections" aria-label="Main site sections">
@@ -39,6 +42,19 @@ select{min-height:44px} .card [hidden]{display:none}
   <a href="./#research">Research</a>
 </nav>
 <main><a href="./">← NFL-Edge home</a><h1>Odds Workbench</h1>
+<section class="card" id="ask-edge" aria-labelledby="ask-heading">
+ <h2 id="ask-heading">Ask NFL Edge</h2>
+ <p class="small muted">Start with today's anytime touchdown scorers. Type a question or use the example. This first version answers from the app's published data, not a general-purpose AI.</p>
+ <form id="ask-form">
+  <label for="ask-question">What do you want to know?</label>
+  <textarea id="ask-question" maxlength="350" placeholder="Who is most likely to score a touchdown today? Top three, four, five and six."></textarea>
+  <div class="quote-actions"><button type="submit">Ask</button><button type="button" id="ask-example">Today's top 3–6 TD scorers</button></div>
+ </form>
+ <p class="small muted" id="ask-status" role="status">The ranking uses published FanDuel prices as a market proxy. It cannot establish true hit probability.</p>
+ <p><button type="button" id="ask-historical" hidden>Show last published snapshot (not current)</button></p>
+ <ol id="ask-td-list" hidden></ol>
+ <div id="ask-combinations" hidden></div>
+</section>
 <section class="card" id="parlay-builder" aria-labelledby="slip-heading">
   <h2 id="slip-heading">Compare prices &amp; payouts</h2>
   <p class="muted small">Choose a game or player and market. A published price is not a projection. Select a price to calculate a payout; if none is available, leave it blank unless you have a price to enter manually.</p>
@@ -59,9 +75,9 @@ select{min-height:44px} .card [hidden]{display:none}
     <label for="planner-market">Market preference</label>
     <select id="planner-market"><option value="">All covered markets</option><option value="h2h">Moneyline</option><option value="spreads">Spread</option><option value="totals">Game total</option><option value="player_anytime_td">Anytime touchdown</option><option value="player_rush_yds">Rushing yards</option><option value="player_reception_yds">Receiving yards</option><option value="player_receptions">Receptions</option></select>
     <label for="planner-book">Sportsbook preference</label>
-    <select id="planner-book"><option value="">Any sportsbook (may mix)</option></select>
+    <select id="planner-book"><option value="">No eligible prices yet</option></select>
     <p class="small muted">Unknown sportsbooks cannot satisfy a named-book filter. Quotes with conflicting sportsbook identities are withheld.</p>
-    <p class="small muted" id="planner-handoff-status" role="status" hidden></p><p><a id="planner-back" hidden>Return to selected matchups</a></p>
+    <p class="small muted" id="planner-handoff-status" role="status" hidden></p><p><a id="planner-back" hidden>Back to original matchups</a></p>
     <fieldset style="min-width:0"><legend>Choose upcoming games</legend><p class="small muted">Pick at least as many distinct games as legs. Unpriced games are selectable but cannot provide a published selection.</p>
       <button type="button" id="planner-all">Select all upcoming games</button>
       <button type="button" id="planner-clear">Clear</button>
@@ -1168,8 +1184,14 @@ const planner = (() => {
  function refreshBooks(){
   const picker=get('planner-book'),before=picker.value,priorLabel=picker.selectedOptions[0]?.textContent;
   const books=new Map();
-  for(const item of candidates().flat()){const key=bookKey(item.row);if(key&&!books.has(key))books.set(key,bookLabel(item.row));}
-  picker.replaceChildren(new Option('Any sportsbook (may mix)',''),...[...books].sort((a,b)=>a[1].localeCompare(b[1])).map(([key,label])=>new Option(label,key)));
+  const items=candidates().flat();
+  let unknown=false;
+  for(const item of items){const key=bookKey(item.row);if(key&&!books.has(key))books.set(key,bookLabel(item.row));if(!key)unknown=true;}
+  const anyLabel=!items.length?'No eligible prices for selected games and market':
+   books.size===0?'Unknown sportsbook only':
+   books.size===1&&!unknown?[...books.values()][0]+' only in this selection':
+   unknown?'Any sportsbook (includes unknown)':'Any sportsbook (may mix)';
+  picker.replaceChildren(new Option(anyLabel,''),...[...books].sort((a,b)=>a[1].localeCompare(b[1])).map(([key,label])=>new Option(label,key)));
   if(before&&!books.has(before))picker.add(new Option((priorLabel||before).replace(/ · no eligible quotes$/,'')+' · no eligible quotes',before));
   picker.value=before;
  }
@@ -1212,7 +1234,7 @@ const planner = (() => {
   refresh();
   const book=get('planner-book').value;
   const groups=filterBook(candidates(),book),priced=groups.filter(group=>group.length).length;
-  const scope=book?' at '+get('planner-book').selectedOptions[0].textContent:' across available sportsbooks';
+  const scope=book?' at '+get('planner-book').selectedOptions[0].textContent:' in the eligible snapshot';
   candidate=shortlist(groups,count,goal);
   if(!candidate){clearResult('No eligible '+count+'-leg result. '+priced+' selected upcoming games have eligible individual prices for this market'+scope+'. Choose more games or fewer legs. To explore multiple legs from one game, use the individual selection or manual controls below.');return;}
   for(const {game,row} of candidate){
@@ -1245,5 +1267,114 @@ const planner = (() => {
  setInterval(()=>{if(get('parlay-planner').open)refresh();},60000);
  if(rawHandoff!==null)refresh();
  return {shortlist};
+})();
+</script>
+<script>
+'use strict';
+// Bounded question matcher: unknown constraints must not silently expand the scope.
+const askEdge = (() => {
+ const get=id=>document.getElementById(id);
+ const example='Who is most likely to score a touchdown today? Top 3, top 4, top 5 and top 6.';
+ let generation=0, last=null;
+ function parseQuestion(input){
+  if(typeof input!=='string'||!input.trim()||input.length>350)return null;
+  const words=input.toLowerCase().replace(/today[’']s/g,'today').replace(/any[ -]time/g,'anytime').replace(/[,.?!:;–—-]/g,' ').trim().split(/\s+/);
+  const numbers={two:2,three:3,four:4,five:5,six:6,'2':2,'3':3,'4':4,'5':5,'6':6};
+  const filler=new Set('who is are am i my you me give can could would please want know what which of the a an in on for from with that to happen happen most likely score scoring scores scorer scorers get getting touchdown touchdowns td tds anytime today nfl game games all best top pick picks options list lists and or show find rank ranked ranking players player overall across slate number numbers legs leg'.split(' '));
+  if(!words.includes('today')||!words.some(w=>['touchdown','touchdowns','td','tds'].includes(w))||words.some(w=>!filler.has(w)&&!Object.hasOwn(numbers,w)))return null;
+  const sizes=[...new Set(words.filter(w=>Object.hasOwn(numbers,w)).map(w=>numbers[w]))].sort((a,b)=>a-b);
+  return {sizes:sizes.length?sizes:[3,4,5,6]};
+ }
+ const day=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
+ const fresh=(value,now,max)=>Number.isFinite(Date.parse(value))&&Date.parse(value)<=now+300000&&now-Date.parse(value)<=max;
+ function fanDuel(row){
+  const keys=[row.bookmaker,row.bookmaker_title,row.sportsbook].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim().toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^fanduelsportsbook$/,'fanduel'));
+  return keys.length>0&&keys.every(key=>key==='fanduel');
+ }
+ function rank(schedule,snapshot,context,now,allowHistorical=false){
+  if(!Array.isArray(schedule))schedule=[];
+  const todays=schedule.filter(game=>GameIdentity.valid(game)&&day(Date.parse(game.start))===day(now));
+  const upcoming=todays.filter(game=>GameIdentity.upcoming(game,now)&&fresh(game.score_checked_at,now,900000)&&schedule.filter(other=>other.id===game.id).length===1);
+  const excluded=todays.length-upcoming.length;
+  const players=[],gamesWithPrices=new Set();
+  const ageLimit=allowHistorical?86400000:7200000;
+  const snapshotOk=snapshot?.status==='ok'&&fresh(snapshot.updated_at,now,ageLimit);
+  if(snapshotOk)for(const game of upcoming){
+   const contextGame=context?.games?.[game.id];
+   const hasContext=!!(contextGame&&fresh(context.checked_at,now,43200000)&&Date.parse(contextGame.start)===Date.parse(game.start)&&contextGame.players&&typeof contextGame.players==='object'&&!Array.isArray(contextGame.players));
+   const byPlayer=new Map();
+   for(const row of GameIdentity.resolve(game,schedule,snapshot,now).rows){
+    if(row.market!=='player_anytime_td'||!fanDuel(row)||!fresh(row.bookmaker_updated,now,ageLimit))continue;
+    const name=GameIdentity.name(row.player);
+    const factors=hasContext&&Object.hasOwn(contextGame.players,name)?contextGame.players[name]:null;
+    const injury=factors?.injury;
+    if(['OUT','IR','DOUBTFUL','QUESTIONABLE','REPORTED INJURED'].includes(injury))continue;
+    const old=byPlayer.get(name),updated=Date.parse(row.bookmaker_updated);
+    if(!old||updated>old.updated)byPlayer.set(name,{game,row,updated,conflict:false,factors,contextAt:hasContext?context.checked_at:null});
+    else if(updated===old.updated&&row.odds!==old.row.odds)old.conflict=true;
+   }
+   for(const item of byPlayer.values())if(!item.conflict){
+    const implied=1/(1+(item.row.odds>0?item.row.odds/100:100/-item.row.odds));
+    players.push({...item,implied});gamesWithPrices.add(game.id);
+   }
+  }
+  players.sort((a,b)=>b.implied-a.implied||a.row.player.localeCompare(b.row.player)||a.game.id.localeCompare(b.game.id));
+  return {players,total:todays.length,upcoming:upcoming.length,eligible:gamesWithPrices.size,excluded,snapshotOk};
+ }
+ function clear(message){
+  get('ask-td-list').replaceChildren();get('ask-td-list').hidden=true;
+  get('ask-combinations').replaceChildren();get('ask-combinations').hidden=true;
+  get('ask-status').textContent=message;get('ask-historical').hidden=true;
+ }
+ function render(){
+  if(!last)return;
+  const now=Date.now(), result=rank(last.schedule,last.snapshot,last.context,now,last.historical);
+  const fallback=!last.historical&&rank(last.schedule,last.snapshot,last.context,now,true).players.length>result.players.length;
+  clear((last.historical?'LAST PUBLISHED SNAPSHOT (up to 24 hours old; not current). ':'')+'Today (Eastern Time) · '+result.eligible+' of '+result.upcoming+' verified upcoming games have eligible FanDuel TD prices. '+result.excluded+' started, stale or unverified schedule entries excluded. '+(!result.snapshotOk?'TD price snapshot unavailable or outside the age limit. ':'')+'Market-implied break-even chances include sportsbook margin; true hit probabilities and official active status are not verified. '+(result.players.length?'Confirm availability and prices before using.':'No eligible results; no predictions invented.'));
+  get('ask-historical').hidden=!fallback&&!last.historical;
+  get('ask-historical').textContent=last.historical?'Return to recent prices only':'Show last published snapshot (not current)';
+  if(!result.players.length)return;
+  const max=Math.max(...last.query.sizes),list=get('ask-td-list');
+  for(const item of result.players.slice(0,max)){
+   const li=document.createElement('li'),title=document.createElement('strong'),meta=document.createElement('div'),bar=document.createElement('div'),fill=document.createElement('span'),source=document.createElement('div');
+   title.textContent=item.row.player+' · '+slipAmerican(item.row.odds);
+   meta.className='small muted';meta.textContent=GameIdentity.event(item.game)+' · '+(item.implied*100).toFixed(1)+'% price-implied';
+   bar.className='ask-bar';bar.setAttribute('aria-hidden','true');fill.style.width=(item.implied*100).toFixed(1)+'%';bar.append(fill);
+   source.className='small muted';source.textContent=quoteSource(item.row);
+   li.append(title,meta,bar,source);
+   const details=document.createElement('div');details.className='small muted';
+   const f=item.factors;
+   details.textContent=f&&Number.isSafeInteger(f.games)&&f.games>=3&&Number.isSafeInteger(f.scored)&&f.scored>=0&&f.scored<=f.games
+    ? 'ESPN sample: scored in '+f.scored+' of '+f.games+' reported recent games. '+(f.injury?'Reported injury: '+f.injury+'. ':'')+'Not a prediction.'
+    : 'No verified recent scoring sample for this player.';
+   if(item.contextAt)details.textContent+=' Context checked '+new Date(item.contextAt).toISOString()+'.';
+   li.append(details);list.append(li);
+  }
+  list.hidden=false;
+  const groups=get('ask-combinations');groups.hidden=false;
+  for(const n of last.query.sizes){
+   const p=document.createElement('p');p.className='small';
+   p.textContent='Top '+n+': '+(result.players.length>=n?result.players.slice(0,n).map(item=>item.row.player).join(', '):'Only '+result.players.length+' eligible scorers; a complete list is unavailable.');
+   groups.append(p);
+  }
+  const caution=document.createElement('p');caution.className='small muted';caution.textContent='These are individual rankings, not optimized parlays. Multiple players may share a game; combined chance and combined payout are unavailable. Nothing was added to your selections.';
+  groups.append(caution);
+ }
+ async function ask(){
+  const id=++generation,query=parseQuestion(get('ask-question').value);last=null;
+  if(!query){clear('I can answer today’s anytime TD shortlist, including top 2–6. Other markets, teams, dates, live remaining chances and true probabilities are not supported here yet. Try the example.');return;}
+  clear('Checking the schedule, TD prices and available injury context…');
+  const read=async path=>{const response=await fetch(path,{cache:'no-store'});if(!response.ok)throw Error('Unavailable');return response.json();};
+  const [schedule,snapshot,context]=await Promise.allSettled([LiveScoreboard.load(fetch),read('./data/odds.json'),read('./data/td_context.json')]);
+  if(id!==generation)return;
+  last={query,schedule:schedule.value?.games||[],snapshot:snapshot.value||{},context:context.value||{},historical:false};
+  render();
+ }
+ get('ask-form').addEventListener('submit',event=>{event.preventDefault();void ask();});
+ get('ask-example').addEventListener('click',()=>{get('ask-question').value=example;void ask();});
+ get('ask-question').addEventListener('input',()=>{generation++;last=null;clear('Question changed. Tap Ask to check the new question.');});
+ get('ask-historical').addEventListener('click',()=>{if(last){last.historical=!last.historical;render();}});
+ window.addEventListener('focus',render);setInterval(render,60000);
+ return {parseQuestion,rank};
 })();
 </script></body></html>
