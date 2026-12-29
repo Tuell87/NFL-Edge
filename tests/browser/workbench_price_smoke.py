@@ -522,6 +522,7 @@ def ask_edge_flow(browser):
         quote("player_anytime_td", "Yes", None, -190, player="Another Runner",
               event="Else Team @ Another Team", start=7200),
         quote("player_anytime_td", "Yes", None, -300, player="Excluded Other Book") | {"bookmaker": "draftkings"},
+        quote("player_anytime_td", "Yes", None, -250, player="Historical Runner") | {"bookmaker_updated": stamp(-10800)},
     ]}
     page, errors, unexpected = open_workbench(browser, data, "#ask-edge")
     # At the anchor it is still yesterday in Eastern Time. Move to just after midnight.
@@ -545,20 +546,43 @@ def ask_edge_flow(browser):
         expect(page.locator("#ask-combinations")).to_contain_text("Top 6: Only 3 eligible scorers")
         expect(page.locator("#ask-status")).to_contain_text("Ranked among eligible FanDuel prices")
         expect(page.locator("#slip-legs li")).to_have_count(0)
+    page.locator("#ask-question").fill("Top 3 anytime TD scorers today across all games")
+    page.get_by_role("button", name="Ask", exact=True).click()
+    expect(page.locator("#ask-td-list li")).to_have_count(3)
+    expect(page.locator("#ask-combinations")).to_contain_text("Top 3: Another Runner, Second Runner, A Runner")
+    expect(page.locator("#ask-combinations")).not_to_contain_text("Top 6:")
     for unsupported in (
         "Today's top 3 TDs for Dolphins",
         "Who is most likely to score two touchdowns today?",
         "Top 3 players to score two touchdowns today",
         "Top 3 legs anytime TD today",
+        "Who is most likely to score a TD in the top 3 games today?",
+        "Top 3 of today's NFL games with anytime touchdown scorers",
+        "Top 3 TD scorer picks from the top 2 games today",
+        "Top 3 TD scorers in today's game",
     ):
         page.locator("#ask-example").click()
         expect(page.locator("#ask-td-list li")).to_have_count(3)
-        page.locator("#ask-question").fill(unsupported)
+        expect(page.locator("#ask-historical")).to_be_visible()
+        # Exercise the submit path independently of input-change clearing.
+        page.evaluate("""() => {
+            window.askEdgeFetches = 0;
+            if (!window.originalAskEdgeFetch) window.originalAskEdgeFetch = window.fetch;
+            window.fetch = (...args) => {
+                window.askEdgeFetches++;
+                return window.originalAskEdgeFetch(...args);
+            };
+        }""")
+        page.locator("#ask-question").evaluate("(el, value) => { el.value = value; }", unsupported)
         page.get_by_role("button", name="Ask", exact=True).click()
         expect(page.locator("#ask-td-list")).to_be_hidden()
         expect(page.locator("#ask-td-list li")).to_have_count(0)
         expect(page.locator("#ask-combinations")).to_be_hidden()
+        expect(page.locator("#ask-combinations p")).to_have_count(0)
+        expect(page.locator("#ask-historical")).to_be_hidden()
+        assert page.evaluate("window.askEdgeFetches") == 0
         expect(page.locator("#ask-status")).to_contain_text("Other markets, teams, dates")
+        expect(page.locator("#ask-status")).to_contain_text("game subsets or game rankings")
         expect(page.locator("#ask-status")).to_contain_text("not a player scoring twice")
         expect(page.locator("#slip-legs li")).to_have_count(0)
     page.locator("#ask-example").click()

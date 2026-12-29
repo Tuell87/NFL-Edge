@@ -1285,15 +1285,21 @@ const askEdge = (() => {
    .replace(/\bwho's\b/g,'who is');
   const numbers={two:2,three:3,four:4,five:5,six:6,'2':2,'3':3,'4':4,'5':5,'6':6};
   const quantities=[];
+  // Only explicit whole-slate scope is supported. Strip those phrases before
+  // extracting player counts; any remaining game/scope noun fails closed.
+  const fullSlate=normalized.replace(/\b(?:across|in|from|for)\s+all\s+(?:of\s+)?(?:today's\s+)?(?:nfl\s+)?games\b/g,match=>match.includes("today's")?' today ':' ')
+   .replace(/\bacross\s+(?:the\s+)?(?:entire|whole|full)\s+(?:nfl\s+)?slate\b/g,' ')
+   .replace(/\bacross\s+today's\s+(?:nfl\s+)?slate\b/g,' today ');
+  if(/\b(?:games?|slate)\b/.test(fullSlate))return null;
   // Only a "top N" clause may choose list sizes. A number describing a player's
   // touchdowns, a wager, or any other constraint must not become a list size.
   const count=/\btop\s+(?:two|three|four|five|six|[2-6])\b(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:top\s+)?(?:two|three|four|five|six|[2-6])\b)*/g;
-  const remainder=normalized.replace(count,clause=>{
+  const remainder=fullSlate.replace(count,clause=>{
    for(const token of clause.match(/\b(?:two|three|four|five|six|[2-6])\b/g))quantities.push(numbers[token]);
    return ' ';
   });
   const words=remainder.replace(/today[’']s/g,'today').replace(/any[ -]time/g,'anytime').replace(/[,.?!:;–—-]/g,' ').trim().split(/\s+/);
-  const filler=new Set('who is are am i my you me give can could would please want know what which of the a an in on for from with that to happen happen most likely score scoring scores scorer scorers get getting touchdown touchdowns td tds anytime today nfl game games all best pick picks options list lists and or show find rank ranked ranking players player overall across slate'.split(' '));
+  const filler=new Set('who is are am i my you me give can could would please want know what which of the a an in on for from with that to happen happen most likely score scoring scores scorer scorers get getting touchdown touchdowns td tds anytime today nfl all best pick picks options list lists and or show find rank ranked ranking players player overall across'.split(' '));
   if(!words.includes('today')||!words.some(w=>['touchdown','touchdowns','td','tds'].includes(w))||words.some(w=>!filler.has(w)))return null;
   const sizes=[...new Set(quantities)].sort((a,b)=>a-b);
   return {sizes:sizes.length?sizes:[3,4,5,6]};
@@ -1375,7 +1381,7 @@ const askEdge = (() => {
  }
  async function ask(){
   const id=++generation,query=parseQuestion(get('ask-question').value);last=null;
-  if(!query){clear('I can answer today’s anytime TD shortlist, including top 2–6. Other markets, teams, dates, live remaining chances and true probabilities are not supported here yet. Top 2 means two names, not a player scoring twice. Parlay and multiple-touchdown requests are not answered with substitute picks. Try the example.');return;}
+  if(!query){clear('I can answer today’s anytime TD shortlist, including top 2–6. Other markets, teams, dates, game subsets or game rankings, live remaining chances and true probabilities are not supported here yet. Top 2 means two names, not a player scoring twice. Parlay and multiple-touchdown requests are not answered with substitute picks. Try the example.');return;}
   clear('Checking the schedule, TD prices and available injury context…');
   const read=async path=>{const response=await fetch(path,{cache:'no-store'});if(!response.ok)throw Error('Unavailable');return response.json();};
   const [schedule,snapshot,context]=await Promise.allSettled([LiveScoreboard.load(fetch),read('./data/odds.json'),read('./data/td_context.json')]);
