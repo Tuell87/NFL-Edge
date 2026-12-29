@@ -1278,11 +1278,24 @@ const askEdge = (() => {
  let generation=0, last=null;
  function parseQuestion(input){
   if(typeof input!=='string'||!input.trim()||input.length>350)return null;
-  const words=input.toLowerCase().replace(/today[’']s/g,'today').replace(/any[ -]time/g,'anytime').replace(/[,.?!:;–—-]/g,' ').trim().split(/\s+/);
+  // Accept common conversational introductions, without discarding any scope or market constraints.
+  const normalized=input.trim().toLowerCase().replace(/[’‘]/g,"'")
+   .replace(/^(?:if (?:we're|we are) )?looking at the games that are going to be playing today\b/,'today')
+   .replace(/^(?:can|could|would) you (?:please )?tell me\b/,'')
+   .replace(/\bwho's\b/g,'who is');
   const numbers={two:2,three:3,four:4,five:5,six:6,'2':2,'3':3,'4':4,'5':5,'6':6};
-  const filler=new Set('who is are am i my you me give can could would please want know what which of the a an in on for from with that to happen happen most likely score scoring scores scorer scorers get getting touchdown touchdowns td tds anytime today nfl game games all best top pick picks options list lists and or show find rank ranked ranking players player overall across slate number numbers legs leg'.split(' '));
-  if(!words.includes('today')||!words.some(w=>['touchdown','touchdowns','td','tds'].includes(w))||words.some(w=>!filler.has(w)&&!Object.hasOwn(numbers,w)))return null;
-  const sizes=[...new Set(words.filter(w=>Object.hasOwn(numbers,w)).map(w=>numbers[w]))].sort((a,b)=>a-b);
+  const quantities=[];
+  // Only a "top N" clause may choose list sizes. A number describing a player's
+  // touchdowns, a wager, or any other constraint must not become a list size.
+  const count=/\btop\s+(?:two|three|four|five|six|[2-6])\b(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:top\s+)?(?:two|three|four|five|six|[2-6])\b)*/g;
+  const remainder=normalized.replace(count,clause=>{
+   for(const token of clause.match(/\b(?:two|three|four|five|six|[2-6])\b/g))quantities.push(numbers[token]);
+   return ' ';
+  });
+  const words=remainder.replace(/today[’']s/g,'today').replace(/any[ -]time/g,'anytime').replace(/[,.?!:;–—-]/g,' ').trim().split(/\s+/);
+  const filler=new Set('who is are am i my you me give can could would please want know what which of the a an in on for from with that to happen happen most likely score scoring scores scorer scorers get getting touchdown touchdowns td tds anytime today nfl game games all best pick picks options list lists and or show find rank ranked ranking players player overall across slate'.split(' '));
+  if(!words.includes('today')||!words.some(w=>['touchdown','touchdowns','td','tds'].includes(w))||words.some(w=>!filler.has(w)))return null;
+  const sizes=[...new Set(quantities)].sort((a,b)=>a-b);
   return {sizes:sizes.length?sizes:[3,4,5,6]};
  }
  const day=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
@@ -1330,7 +1343,7 @@ const askEdge = (() => {
   if(!last)return;
   const now=Date.now(), result=rank(last.schedule,last.snapshot,last.context,now,last.historical);
   const fallback=!last.historical&&rank(last.schedule,last.snapshot,last.context,now,true).players.length>result.players.length;
-  clear((last.historical?'LAST PUBLISHED SNAPSHOT (up to 24 hours old; not current). ':'')+'Today (Eastern Time) · '+result.eligible+' of '+result.upcoming+' verified upcoming games have eligible FanDuel TD prices. '+result.excluded+' started, stale or unverified schedule entries excluded. '+(!result.snapshotOk?'TD price snapshot unavailable or outside the age limit. ':'')+'Market-implied break-even chances include sportsbook margin; true hit probabilities and official active status are not verified. '+(result.players.length?'Confirm availability and prices before using.':'No eligible results; no predictions invented.'));
+  clear((last.historical?'LAST PUBLISHED SNAPSHOT (up to 24 hours old; not current). ':'')+'Today (Eastern Time) · '+result.eligible+' of '+result.upcoming+' verified upcoming games have eligible FanDuel TD prices. '+result.excluded+' started, stale or unverified schedule entries excluded. '+(!result.snapshotOk?'TD price snapshot unavailable or outside the age limit. ':'')+'Ranked among eligible FanDuel prices. Market-implied break-even chances include sportsbook margin; true hit probabilities and official active status are not verified. '+(result.players.length?'Confirm availability and prices before using.':'No eligible results; no predictions invented.')+' Tap Ask again to refresh the schedule and check available prices.');
   get('ask-historical').hidden=!fallback&&!last.historical;
   get('ask-historical').textContent=last.historical?'Return to recent prices only':'Show last published snapshot (not current)';
   if(!result.players.length)return;
@@ -1362,7 +1375,7 @@ const askEdge = (() => {
  }
  async function ask(){
   const id=++generation,query=parseQuestion(get('ask-question').value);last=null;
-  if(!query){clear('I can answer today’s anytime TD shortlist, including top 2–6. Other markets, teams, dates, live remaining chances and true probabilities are not supported here yet. Try the example.');return;}
+  if(!query){clear('I can answer today’s anytime TD shortlist, including top 2–6. Other markets, teams, dates, live remaining chances and true probabilities are not supported here yet. Top 2 means two names, not a player scoring twice. Parlay and multiple-touchdown requests are not answered with substitute picks. Try the example.');return;}
   clear('Checking the schedule, TD prices and available injury context…');
   const read=async path=>{const response=await fetch(path,{cache:'no-store'});if(!response.ok)throw Error('Unavailable');return response.json();};
   const [schedule,snapshot,context]=await Promise.allSettled([LiveScoreboard.load(fetch),read('./data/odds.json'),read('./data/td_context.json')]);

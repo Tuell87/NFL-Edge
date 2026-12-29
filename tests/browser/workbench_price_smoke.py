@@ -534,16 +534,40 @@ def ask_edge_flow(browser):
     expect(page.locator("#ask-status")).to_contain_text("2 of 3 verified upcoming games")
     expect(page.locator("#slip-legs li")).to_have_count(0)
     no_overflow(page)
-    page.locator("#ask-question").fill("Today's top 3 TDs for Dolphins")
-    page.get_by_role("button", name="Ask", exact=True).click()
-    expect(page.locator("#ask-td-list")).to_be_hidden()
-    expect(page.locator("#ask-status")).to_contain_text("Other markets, teams, dates")
+    for wording in (
+        "Looking at the games that are going to be playing today, who is most likely to score a touchdown? Top three, top four, top five, and top six.",
+        "Can you tell me who’s most likely to score a touchdown today? Top 3, 4, 5 and 6.",
+    ):
+        page.locator("#ask-question").fill(wording)
+        page.get_by_role("button", name="Ask", exact=True).click()
+        expect(page.locator("#ask-td-list li")).to_have_count(3)
+        expect(page.locator("#ask-combinations")).to_contain_text("Top 3: Another Runner, Second Runner, A Runner")
+        expect(page.locator("#ask-combinations")).to_contain_text("Top 6: Only 3 eligible scorers")
+        expect(page.locator("#ask-status")).to_contain_text("Ranked among eligible FanDuel prices")
+        expect(page.locator("#slip-legs li")).to_have_count(0)
+    for unsupported in (
+        "Today's top 3 TDs for Dolphins",
+        "Who is most likely to score two touchdowns today?",
+        "Top 3 players to score two touchdowns today",
+        "Top 3 legs anytime TD today",
+    ):
+        page.locator("#ask-example").click()
+        expect(page.locator("#ask-td-list li")).to_have_count(3)
+        page.locator("#ask-question").fill(unsupported)
+        page.get_by_role("button", name="Ask", exact=True).click()
+        expect(page.locator("#ask-td-list")).to_be_hidden()
+        expect(page.locator("#ask-td-list li")).to_have_count(0)
+        expect(page.locator("#ask-combinations")).to_be_hidden()
+        expect(page.locator("#ask-status")).to_contain_text("Other markets, teams, dates")
+        expect(page.locator("#ask-status")).to_contain_text("not a player scoring twice")
+        expect(page.locator("#slip-legs li")).to_have_count(0)
     page.locator("#ask-example").click()
     expect(page.locator("#ask-td-list li")).to_have_count(3)
     page.evaluate(f"Date.now = () => {millis(8000)}")
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.locator("#ask-td-list")).to_be_hidden()
     expect(page.locator("#ask-status")).to_contain_text("No eligible results")
+    expect(page.locator("#ask-status")).to_contain_text("Tap Ask again to refresh")
     assert not errors, errors
     assert not unexpected, unexpected
     page.close()
